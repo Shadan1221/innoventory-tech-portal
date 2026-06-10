@@ -1,0 +1,19 @@
+{
+    "states": [
+        { "name": "Andhra Pradesh", "cities": ["Visakhapatnam", "Vijayawada", "Guntur", "Nellore", "Kurnool"] },
+        { "name": "Bihar", "cities": ["Patna", "Gaya", "Bhagalpur", "Muzaffarpur", "Purnia"] },
+        { "name": "Delhi", "cities": ["New Delhi", "North Delhi", "South Delhi", "West Delhi", "East Delhi"] },
+        { "name": "Gujarat", "cities": ["Ahmedabad", "Surat", "Vadodara", "Rajkot", "Bhavnagar"] },
+        { "name": "Haryana", "cities": ["Faridabad", "Gurgaon", "Panipat", "Ambala", "Yamunanagar"] },
+        { "name": "Karnataka", "cities": ["Bangalore", "Hubli", "Mysore", "Gulbarga", "Belgaum"] },
+        { "name": "Kerala", "cities": ["Thiruvananthapuram", "Kochi", "Kozhikode", "Kollam", "Thrissur"] },
+        { "name": "Madhya Pradesh", "cities": ["Indore", "Bhopal", "Jabalpur", "Gwalior", "Ujjain"] },
+        { "name": "Maharashtra", "cities": ["Mumbai", "Pune", "Nagpur", "Thane", "Nashik", "Aurangabad"] },
+        { "name": "Punjab", "cities": ["Ludhiana", "Amritsar", "Jalandhar", "Patiala", "Bathinda"] },
+        { "name": "Rajasthan", "cities": ["Jaipur", "Jodhpur", "Kota", "Bikaner", "Ajmer"] },
+        { "name": "Tamil Nadu", "cities": ["Chennai", "Coimbatore", "Madurai", "Tiruchirappalli", "Salem"] },
+        { "name": "Telangana", "cities": ["Hyderabad", "Warangal", "Nizamabad", "Karimnagar", "Khammam"] },
+        { "name": "Uttar Pradesh", "cities": ["Lucknow", "Kanpur", "Ghaziabad", "Agra", "Meerut", "Varanasi"] },
+        { "name": "West Bengal", "cities": ["Kolkata", "Howrah", "Durgapur", "Asansol", "Siliguri"] }
+    ]
+}
