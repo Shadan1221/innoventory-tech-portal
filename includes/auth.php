@@ -45,14 +45,6 @@ function require_login() {
     if (!isset($_SESSION['user_id'])) {
         redirect('index.php');
     }
-
-    // Task 1.3: Force Password Change logic
-    if (isset($_SESSION['force_password_change']) && $_SESSION['force_password_change'] === true) {
-        $current_page = basename($_SERVER['PHP_SELF']);
-        if ($current_page !== 'change-password.php' && $current_page !== 'logout.php') {
-            redirect('change-password.php');
-        }
-    }
 }
 
 function require_admin() {

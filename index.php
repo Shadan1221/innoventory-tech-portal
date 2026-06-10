@@ -60,11 +60,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             unset($_SESSION['otp']);
             unset($_SESSION['otp_expiry']);
 
-            if (isset($user['password_change_required']) && $user['password_change_required'] == 1) {
-                $_SESSION['force_password_change'] = true;
-                redirect('change-password.php');
-            }
-            
             if ($user['role'] === 'admin' || $user['role'] === 'sub-admin') redirect('admin/dashboard.php');
             if ($user['role'] === 'vendor') redirect('vendor/dashboard.php');
             redirect('client/dashboard.php');

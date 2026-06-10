@@ -43,7 +43,6 @@ The runtime uses a filesystem-backed upload model, MySQL for persistence, and SM
 ```text
 Tech_Portal/
 ├── index.php                  # Login + OTP entry point
-├── change-password.php        # Forced password change flow
 ├── logout.php                 # Session logout
 ├── includes/                  # Shared bootstrap, auth, DB, helpers, layout
 ├── admin/                     # Admin and sub-admin operations
@@ -65,9 +64,8 @@ The request lifecycle is:
 3. A 6-digit OTP is generated and sent to the primary email tied to the account.
 4. The user verifies the OTP within the 10-minute window.
 5. The session is populated with `user_id`, `username`, and `role`.
-6. If password change is required, the user is redirected to `change-password.php`.
-7. Otherwise, the user is routed to the correct dashboard.
-8. All protected pages use role guards from `includes/auth.php`.
+6. The user is routed to the correct dashboard.
+7. All protected pages use role guards from `includes/auth.php`.
 
 ## Authentication And Access Control
 
@@ -203,8 +201,7 @@ flowchart TD
     E --> V{OTP valid and not expired?}
     V -- No --> F[Show invalid or expired OTP]
     V -- Yes --> P{Password change required?}
-    P -- Yes --> C[Redirect to change-password.php]
-    P -- No --> D{Route by role}
+    P --> D{Route by role}
     D -- Admin / Sub-Admin --> AD[Open admin dashboard and modules]
     D -- Client --> CL[Open client dashboard and reports]
     D -- Vendor --> VD[Open vendor dashboard and assigned work]

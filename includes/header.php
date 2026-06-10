@@ -164,12 +164,6 @@ require_once 'functions.php';
                     <?php endif; ?>
                     
                     <!-- Shared Bottom Menu -->
-                    <li class="sidebar-menu-item" style="border-top: 1px solid rgba(255,255,255,0.1); margin-top: 10px; padding-top: 10px;">
-                        <a href="<?php echo asset('change-password.php'); ?>">
-                            <svg class="sidebar-icon" viewBox="0 0 24 24"><path d="M12.65 10C11.83 7.67 9.61 6 7 6c-3.31 0-6 2.69-6 6s2.69 6 6 6c2.61 0 4.83-1.67 5.65-4H17v4h4v-4h2v-4H12.65zM7 14c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2z"/></svg>
-                            Change Password
-                        </a>
-                    </li>
                     <li class="sidebar-menu-item">
                         <a href="<?php echo asset('logout.php'); ?>">
                             <svg class="sidebar-icon" viewBox="0 0 24 24"><path d="M13 3h-2v10h2V3zm4.83 2.17l-1.42 1.42C17.99 7.86 19 9.81 19 12c0 3.87-3.13 7-7 7s-7-3.13-7-7c0-2.19 1.01-4.14 2.58-5.42L6.17 5.17C4.23 6.82 3 9.26 3 12c0 4.97 4.03 9 9 9s9-4.03 9-9c0-2.74-1.23-5.18-3.17-6.83z"/></svg>
