@@ -391,6 +391,61 @@ function ensure_system_schema($pdo) {
         $pdo->exec("INSERT IGNORE INTO `settings_work_types` (`name`) VALUES
             ('DPIIT'),('Financial Services'),('HR Services'),('Company Registration'),('Co-working Space')");
 
+        // Create reminders table
+        $pdo->exec("CREATE TABLE IF NOT EXISTS `reminders` (
+            `id` INT AUTO_INCREMENT PRIMARY KEY,
+            `order_id` INT NOT NULL,
+            `title` VARCHAR(255) NOT NULL,
+            `description` TEXT,
+            `reminder_date` DATE NOT NULL,
+            `reminder_time` TIME NOT NULL,
+            `delivery_type` ENUM('email', 'notification', 'both') NOT NULL DEFAULT 'both',
+            `is_triggered` TINYINT(1) DEFAULT 0,
+            `is_deleted` TINYINT(1) DEFAULT 0,
+            `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            FOREIGN KEY (`order_id`) REFERENCES `orders`(`id`) ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
+        // Create reminder_recipient_configs table
+        $pdo->exec("CREATE TABLE IF NOT EXISTS `reminder_recipient_configs` (
+            `id` INT AUTO_INCREMENT PRIMARY KEY,
+            `reminder_id` INT NOT NULL,
+            `recipient_type` ENUM('client', 'vendor', 'admin') NOT NULL,
+            `notification_title` VARCHAR(255) DEFAULT NULL,
+            `notification_message` TEXT DEFAULT NULL,
+            `email_subject` VARCHAR(255) DEFAULT NULL,
+            `email_body` TEXT DEFAULT NULL,
+            `selected_emails` TEXT DEFAULT NULL,
+            `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (`reminder_id`) REFERENCES `reminders`(`id`) ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
+        // Create reminder_attachments table
+        $pdo->exec("CREATE TABLE IF NOT EXISTS `reminder_attachments` (
+            `id` INT AUTO_INCREMENT PRIMARY KEY,
+            `reminder_id` INT NOT NULL,
+            `file_path` VARCHAR(255) NOT NULL,
+            `original_name` VARCHAR(255) NOT NULL,
+            `is_template` TINYINT(1) DEFAULT 0,
+            `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (`reminder_id`) REFERENCES `reminders`(`id`) ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
+        // Create notifications table
+        $pdo->exec("CREATE TABLE IF NOT EXISTS `notifications` (
+            `id` INT AUTO_INCREMENT PRIMARY KEY,
+            `user_id` INT NOT NULL,
+            `title` VARCHAR(255) NOT NULL,
+            `message` TEXT NOT NULL,
+            `order_ref` VARCHAR(100) DEFAULT NULL,
+            `reminder_id` INT DEFAULT NULL,
+            `is_read` TINYINT(1) DEFAULT 0,
+            `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE,
+            FOREIGN KEY (`reminder_id`) REFERENCES `reminders`(`id`) ON DELETE SET NULL
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
         $checked = true;
         return true;
     } catch (Throwable $e) {
@@ -717,7 +772,7 @@ function generate_otp($length = 6) {
  * Generate a random secure password
  */
 function generate_random_password($length = 12) {
-    $chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!@#$%^&*()-_=+';
+    $chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!@#$%^*()-_=+';
     $password = '';
     for ($i = 0; $i < $length; $i++) {
         $password .= $chars[random_int(0, strlen($chars) - 1)];
@@ -1446,6 +1501,203 @@ function ensure_finance_schema($pdo) {
         error_log('ensure_finance_schema failed: ' . $e->getMessage());
         $result = false;
         return false;
+    }
+}
+
+/**
+ * Send an email using PHPMailer (supporting attachments).
+ */
+function send_email_with_attachments($to, $subject, $message, $attachments = [], $is_html = true) {
+    if (SMTP_HOST === 'smtp.gmail.com' && SMTP_PASS === 'your-app-password') {
+        // If SMTP is not set up, we write a copy to the filesystem as a fallback reminder log
+        $log_dir = dirname(__DIR__) . '/uploads/logs/reminders/';
+        if (!is_dir($log_dir)) {
+            mkdir($log_dir, 0777, true);
+        }
+        $filename = 'email_reminder_' . date('Ymd_His') . '_' . preg_replace('/[^a-zA-Z0-9]/', '_', $to) . '.html';
+        $log_content = "<h3>Email to: " . htmlspecialchars($to) . "</h3>";
+        $log_content .= "<h4>Subject: " . htmlspecialchars($subject) . "</h4>";
+        $log_content .= "<hr><div style='padding: 10px; border: 1px solid #ddd; background: #fafafa;'>" . $message . "</div>";
+        if (!empty($attachments)) {
+            $log_content .= "<hr><h5>Attachments:</h5><ul>";
+            foreach ($attachments as $att) {
+                $log_content .= "<li>" . htmlspecialchars($att['name'] ?? basename($att['path'] ?? $att)) . "</li>";
+            }
+            $log_content .= "</ul>";
+        }
+        file_put_contents($log_dir . $filename, $log_content);
+        error_log("SMTP defaults active. Email log saved to: " . $filename);
+        return true;
+    }
+
+    if (load_phpmailer()) {
+        try {
+            $mail = new \PHPMailer\PHPMailer\PHPMailer(true);
+            $mail->isSMTP();
+            $mail->Host = SMTP_HOST;
+            $mail->SMTPAuth = true;
+            $mail->Username = SMTP_USER;
+            $mail->Password = SMTP_PASS;
+            $mail->Timeout = 12;
+            $mail->SMTPKeepAlive = false;
+            $mail->SMTPSecure = ((int) SMTP_PORT === 465)
+                ? \PHPMailer\PHPMailer\PHPMailer::ENCRYPTION_SMTPS
+                : \PHPMailer\PHPMailer\PHPMailer::ENCRYPTION_STARTTLS;
+            $mail->Port = (int) SMTP_PORT;
+
+            $mail->setFrom(SMTP_FROM, SMTP_FROM_NAME);
+            $mail->addAddress($to);
+
+            // Add attachments
+            if (is_array($attachments)) {
+                foreach ($attachments as $att) {
+                    if (is_array($att) && isset($att['path'])) {
+                        $mail->addAttachment($att['path'], $att['name'] ?? '');
+                    } elseif (is_string($att) && file_exists($att)) {
+                        $mail->addAttachment($att);
+                    }
+                }
+            }
+
+            $mail->isHTML($is_html);
+            $mail->Subject = $subject;
+            $mail->Body = $message;
+            if ($is_html) {
+                $mail->AltBody = trim(strip_tags(str_replace(['<br>', '<br/>', '<br />'], "\n", $message)));
+            }
+
+            return $mail->send();
+        } catch (\PHPMailer\PHPMailer\Exception $e) {
+            error_log("PHPMailer Attachment Error: " . $e->getMessage() . " (Target: $to, Subject: $subject)");
+            return false;
+        } catch (\Throwable $e) {
+            error_log("General Mail Attachment Error: " . $e->getMessage() . " (Target: $to, Subject: $subject)");
+            return false;
+        }
+    }
+
+    // Last fallback
+    $headers = "MIME-Version: 1.0" . "\r\n";
+    $headers .= ($is_html ? "Content-type:text/html;charset=UTF-8" : "Content-type:text/plain;charset=UTF-8") . "\r\n";
+    $headers .= "From: " . SMTP_FROM_NAME . " <" . SMTP_FROM . ">" . "\r\n";
+    return @mail($to, $subject, $message, $headers);
+}
+
+/**
+ * Run trigger check for all active, scheduled reminders that are not yet triggered.
+ */
+function trigger_pending_reminders($pdo) {
+    try {
+        $now = date('Y-m-d H:i:s');
+        $stmt = $pdo->prepare("SELECT r.*, o.order_ref, o.client_id, o.vendor_id 
+                               FROM reminders r
+                               JOIN orders o ON r.order_id = o.id
+                               WHERE r.is_triggered = 0 
+                                 AND r.is_deleted = 0
+                                 AND CONCAT(r.reminder_date, ' ', r.reminder_time) <= ?");
+        $stmt->execute([$now]);
+        $pending = $stmt->fetchAll();
+
+        foreach ($pending as $r) {
+            $reminder_id = $r['id'];
+            $order_id = $r['order_id'];
+            $order_ref = $r['order_ref'];
+            $delivery_type = $r['delivery_type'];
+
+            // Fetch recipient configurations
+            $stmt = $pdo->prepare("SELECT * FROM reminder_recipient_configs WHERE reminder_id = ?");
+            $stmt->execute([$reminder_id]);
+            $configs = $stmt->fetchAll();
+
+            // Fetch attachments
+            $stmt = $pdo->prepare("SELECT file_path, original_name FROM reminder_attachments WHERE reminder_id = ?");
+            $stmt->execute([$reminder_id]);
+            $db_attachments = $stmt->fetchAll();
+
+            $attachments = [];
+            foreach ($db_attachments as $att) {
+                $abs_path = dirname(__DIR__) . '/' . $att['file_path'];
+                if (file_exists($abs_path)) {
+                    $attachments[] = [
+                        'path' => $abs_path,
+                        'name' => $att['original_name']
+                    ];
+                }
+            }
+
+            foreach ($configs as $config) {
+                $recipient_type = $config['recipient_type'];
+                $notif_title = $config['notification_title'];
+                $notif_msg = $config['notification_message'];
+                $email_subj = $config['email_subject'];
+                $email_body = $config['email_body'];
+                $selected_emails_str = $config['selected_emails'];
+                
+                $emails = [];
+                if (!empty($selected_emails_str)) {
+                    $decoded = json_decode($selected_emails_str, true);
+                    $emails = is_array($decoded) ? $decoded : array_map('trim', explode(',', $selected_emails_str));
+                }
+
+                // Get matching user accounts
+                $user_ids = [];
+                if ($recipient_type === 'client') {
+                    $stmt_client = $pdo->prepare("SELECT user_id FROM clients WHERE id = ? AND is_deleted = 0");
+                    $stmt_client->execute([$r['client_id']]);
+                    $uid = $stmt_client->fetchColumn();
+                    if ($uid) $user_ids[] = $uid;
+                } elseif ($recipient_type === 'vendor') {
+                    if ($r['vendor_id']) {
+                        $stmt_vendor = $pdo->prepare("SELECT user_id FROM vendors WHERE id = ? AND is_deleted = 0");
+                        $stmt_vendor->execute([$r['vendor_id']]);
+                        $uid = $stmt_vendor->fetchColumn();
+                        if ($uid) $user_ids[] = $uid;
+                    }
+                } elseif ($recipient_type === 'admin') {
+                    if (!empty($emails)) {
+                        foreach ($emails as $email) {
+                            // Sub-admins
+                            $stmt_sa = $pdo->prepare("SELECT user_id FROM sub_admins WHERE email = ? AND is_deleted = 0");
+                            $stmt_sa->execute([$email]);
+                            $uid = $stmt_sa->fetchColumn();
+                            if ($uid) {
+                                $user_ids[] = $uid;
+                            } else {
+                                // Admins (from username)
+                                $stmt_a = $pdo->prepare("SELECT id FROM users WHERE username = ? AND role = 'admin' AND is_deleted = 0");
+                                $stmt_a->execute([$email]);
+                                $uid = $stmt_a->fetchColumn();
+                                if ($uid) $user_ids[] = $uid;
+                            }
+                        }
+                    } else {
+                        // Fallback all admins/sub-admins
+                        $stmt_all = $pdo->query("SELECT id FROM users WHERE role IN ('admin', 'sub-admin') AND is_deleted = 0");
+                        $user_ids = $stmt_all->fetchAll(PDO::FETCH_COLUMN);
+                    }
+                }
+
+                // Deliver In-App Notification
+                if (($delivery_type === 'notification' || $delivery_type === 'both') && !empty($notif_title) && !empty($notif_msg)) {
+                    $stmt_ins = $pdo->prepare("INSERT INTO notifications (user_id, title, message, order_ref, reminder_id) VALUES (?, ?, ?, ?, ?)");
+                    foreach (array_unique($user_ids) as $uid) {
+                        $stmt_ins->execute([$uid, $notif_title, $notif_msg, $order_ref, $reminder_id]);
+                    }
+                }
+
+                // Deliver Email
+                if (($delivery_type === 'email' || $delivery_type === 'both') && !empty($emails) && !empty($email_subj) && !empty($email_body)) {
+                    foreach ($emails as $email) {
+                        send_email_with_attachments($email, $email_subj, $email_body, $attachments);
+                    }
+                }
+            }
+
+            // Mark triggered
+            $pdo->prepare("UPDATE reminders SET is_triggered = 1 WHERE id = ?")->execute([$reminder_id]);
+        }
+    } catch (Throwable $e) {
+        error_log("Failed to trigger reminders: " . $e->getMessage());
     }
 }
 ?>

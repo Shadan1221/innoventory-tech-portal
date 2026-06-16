@@ -62,9 +62,27 @@ body {
 }
 
 .sidebar-brand {
-    padding: 0 20px 20px;
+    padding: 20px 20px 20px;
     border-bottom: 1px solid rgba(255,255,255,0.1);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 72px;
 }
+
+/* Logo theme switching — default is light theme */
+.logo-dark-theme  { display: none;  }
+.logo-light-theme { display: block; }
+
+/* Dark theme: swap logos */
+[data-theme="dark"] .logo-dark-theme  { display: block; }
+[data-theme="dark"] .logo-light-theme { display: none;  }
+
+/* Sidebar is always dark — always show the dark-bg (white text) logo */
+.sidebar .logo-dark-theme  { display: block !important; }
+.sidebar .logo-light-theme { display: none  !important; }
+
+
 
 .sidebar-menu {
     list-style: none;
@@ -322,17 +340,6 @@ td {
     color: #dc3545;
 }
 
-.logo-light-theme, .logo-dark-theme {
-    display: none;
-}
-
-[data-theme='light'] .logo-dark-theme {
-    display: inline-block;
-}
-
-[data-theme='dark'] .logo-light-theme {
-    display: inline-block;
-}
 
 .hidden {
     display: none;

@@ -1,0 +1,25 @@
+# Dev / Temporary Database Scripts
+check_data.php
+check_empty_user.php
+check_schema_prod.php
+check_users_schema.php
+load_mock_data.php
+migrate_pct_fields.php
+migrate_plaintext_emails.php
+migrate_sub_admins.php
+patch_auth_control.php
+patch_db.php
+setup_production_accounts.php
+test.php
+test_mysqli.php
+test_toast.php
+
+# SQL dumps / backups
+*.sql
+!sql/*.sql
+
+# Uploads directory
+uploads/
+
+# Scratch files
+scratch/

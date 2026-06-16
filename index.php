@@ -76,21 +76,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Sign in - <?php echo SITE_NAME; ?></title>
-    <link rel="stylesheet" href="<?php echo asset('assets/css/style.css'); ?>">
+    <link rel="stylesheet" href="<?php echo asset('assets/css/style.css'); ?>?v=<?php echo time(); ?>">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;800&display=swap" rel="stylesheet">
     <script src="<?php echo asset('assets/js/theme.js'); ?>" defer></script>
 </head>
 <body class="login-container">
     <div class="theme-toggle-container">
-        <button id="theme-toggle" class="theme-toggle-btn">
+        <button id="themeToggle" class="theme-toggle-btn">
             <svg class="theme-toggle-icon" viewBox="0 0 24 24"><path d="M20 15.31L23.31 12 20 8.69V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69zM12 18c-3.31 0-6-2.69-6-6s2.69-6 6-6 6 2.69 6 6-2.69 6-6 6z"/></svg>
         </button>
     </div>
 
     <div class="login-card">
-        <div class="logo-container">
-            <img src="logo/logo (dark).png" alt="Innoventory Solutions" class="logo-large logo-dark-theme">
-            <img src="logo/logo (light).png" alt="Innoventory Solutions" class="logo-large logo-light-theme">
+        <div class="logo-container" style="text-align: center; margin-bottom: 20px;">
+            <img src="logo/logo%20(dark).png" alt="Innoventory Solutions" class="logo-large logo-dark-theme" style="max-width: 200px; height: auto; margin: 0 auto;">
+            <img src="logo/logo%20(light).png" alt="Innoventory Solutions" class="logo-large logo-light-theme" style="max-width: 200px; height: auto; margin: 0 auto;">
         </div>
         
         <h1 class="login-title">Sign in</h1>
