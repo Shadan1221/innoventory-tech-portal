@@ -459,6 +459,20 @@ function ensure_system_schema($pdo) {
             `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 
+        // Create document_templates table
+        $pdo->exec("CREATE TABLE IF NOT EXISTS `document_templates` (
+            `id` INT AUTO_INCREMENT PRIMARY KEY,
+            `name` VARCHAR(255) NOT NULL,
+            `onboarding_date` DATE NOT NULL,
+            `work_type` VARCHAR(100) DEFAULT NULL,
+            `work_type_other` VARCHAR(255) DEFAULT NULL,
+            `file_path` VARCHAR(255) NOT NULL,
+            `original_name` VARCHAR(255) NOT NULL,
+            `is_deleted` TINYINT(1) DEFAULT 0,
+            `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
         $checked = true;
         return true;
     } catch (Throwable $e) {
