@@ -380,9 +380,17 @@ foreach ($filter_active_labels as $key => $label) {
                             <?php 
                                 $types = json_decode((string)($v['work_types'] ?? ''), true) ?: [];
                                 foreach ($types as $t) {
-                                    $label = $t === 'Others' && $v['work_types_other'] ? $v['work_types_other'] : $t;
+                                    if ($t === 'Others') continue;
                                     $filter_url = '?' . build_query(['work_type' => $t, 'page' => 1]);
-                                    echo '<a href="' . $filter_url . '" style="text-decoration: none;"><span style="background: var(--primary-blue); color: white; padding: 2px 8px; border-radius: 10px; font-size: 11px; margin-right: 5px; cursor: pointer;" title="Click to filter by ' . $label . '">' . $label . '</span></a>';
+                                    echo '<a href="' . $filter_url . '" style="text-decoration: none;"><span style="background: var(--primary-blue); color: white; padding: 2px 8px; border-radius: 10px; font-size: 11px; margin-right: 5px; cursor: pointer;" title="Click to filter by ' . $t . '">' . $t . '</span></a>';
+                                }
+                                if (!empty($v['work_types_other'])) {
+                                    foreach (explode(',', $v['work_types_other']) as $ot) {
+                                        $ot = trim($ot);
+                                        if (empty($ot)) continue;
+                                        $filter_url = '?' . build_query(['work_type' => 'Others', 'page' => 1]);
+                                        echo '<a href="' . $filter_url . '" style="text-decoration: none;"><span style="background: #fef3c7; color: #92400e; padding: 2px 8px; border-radius: 10px; font-size: 11px; margin-right: 5px; border: 1px solid #fde68a; cursor: pointer;" title="Click to filter by ' . $ot . '">' . $ot . '</span></a>';
+                                    }
                                 }
                             ?>
                         </td>

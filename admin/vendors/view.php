@@ -121,18 +121,31 @@ require_once '../../includes/header.php';
                 </div>
             </div>
 
-            <div style="margin-top: 25px; width: 100%; overflow: hidden; display: grid;">
-                <label
-                    style="display: block; color: #64748b; font-size: 12px; text-transform: uppercase; margin-bottom: 5px; font-weight: 600;">Address</label>
-                <?php 
-                $full_address = decrypt_data($vendor['company_address']); 
-                $display_address = !empty($full_address) ? sanitize($full_address) : 'NA';
-                ?>
-                <div class="truncated-address" title="<?php echo htmlspecialchars($display_address); ?>" style="display: block; width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: help; font-size: 14px; font-weight: 500;">
-                    <?php echo $display_address; ?>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-top: 25px;">
+                <div style="width: 100%; overflow: hidden; display: grid;">
+                    <label
+                        style="display: block; color: #64748b; font-size: 12px; text-transform: uppercase; margin-bottom: 5px; font-weight: 600;">Address</label>
+                    <?php 
+                    $full_address = decrypt_data($vendor['company_address']); 
+                    $display_address = !empty($full_address) ? sanitize($full_address) : 'NA';
+                    ?>
+                    <div class="truncated-address" title="<?php echo htmlspecialchars($display_address); ?>" style="display: block; width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: help; font-size: 14px; font-weight: 500;">
+                        <?php echo $display_address; ?>
+                    </div>
+                    <div style="margin-top: 5px; font-weight: bold; font-size: 13px;">
+                        <?php echo $vendor['city'] . ', ' . $vendor['state'] . ', ' . $vendor['country']; ?><?php echo !empty($vendor['pin_code']) ? ' - ' . htmlspecialchars($vendor['pin_code']) : ''; ?>
+                    </div>
                 </div>
-                <div style="margin-top: 5px; font-weight: bold; font-size: 13px;">
-                    <?php echo $vendor['city'] . ', ' . $vendor['state'] . ', ' . $vendor['country']; ?><?php echo !empty($vendor['pin_code']) ? ' - ' . htmlspecialchars($vendor['pin_code']) : ''; ?>
+                <div style="width: 100%; overflow: hidden; display: grid;">
+                    <label
+                        style="display: block; color: #64748b; font-size: 12px; text-transform: uppercase; margin-bottom: 5px; font-weight: 600;">Postal Address</label>
+                    <?php 
+                    $postal_addr_dec = !empty($vendor['postal_address']) ? decrypt_data($vendor['postal_address']) : ''; 
+                    $display_postal = !empty($postal_addr_dec) ? sanitize($postal_addr_dec) : 'Same as Company Address';
+                    ?>
+                    <div class="truncated-address" title="<?php echo htmlspecialchars($display_postal); ?>" style="display: block; width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: help; font-size: 14px; font-weight: 500;">
+                        <?php echo $display_postal; ?>
+                    </div>
                 </div>
             </div>
 
@@ -158,12 +171,34 @@ require_once '../../includes/header.php';
                     </div>
                 </div>
                 <div style="grid-column: 1 / -1;">
-                    <label
-                        style="display: block; color: #64748b; font-size: 12px; text-transform: uppercase; margin-bottom: 5px; font-weight: 600;">Bank
-                        Details</label>
-                    <div style="font-weight: 500; white-space: pre-wrap;">
-                        <?php echo !empty($vendor['bank_details']) ? nl2br(htmlspecialchars($vendor['bank_details'])) : 'N/A'; ?>
-                    </div>
+                    <label style="display: block; color: #64748b; font-size: 12px; text-transform: uppercase; margin-bottom: 5px; font-weight: 600;">Bank Details</label>
+                    <?php 
+                    $has_split_bank = !empty($vendor['bank_account_name']) || !empty($vendor['bank_account_number']) || !empty($vendor['bank_ifsc_code']) || !empty($vendor['bank_branch']);
+                    if ($has_split_bank): 
+                    ?>
+                        <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 15px; background: var(--bg-color); padding: 15px; border-radius: 8px; border: 1px solid var(--border-color);">
+                            <div>
+                                <span style="display: block; font-size: 11px; color: #64748b; text-transform: uppercase; font-weight: 600;">Account Name</span>
+                                <span style="font-weight: 500; font-size: 14px;"><?php echo htmlspecialchars($vendor['bank_account_name'] ?: 'N/A'); ?></span>
+                            </div>
+                            <div>
+                                <span style="display: block; font-size: 11px; color: #64748b; text-transform: uppercase; font-weight: 600;">Account Number</span>
+                                <span style="font-weight: 500; font-size: 14px;"><?php echo htmlspecialchars($vendor['bank_account_number'] ?: 'N/A'); ?></span>
+                            </div>
+                            <div>
+                                <span style="display: block; font-size: 11px; color: #64748b; text-transform: uppercase; font-weight: 600;">IFSC Code</span>
+                                <span style="font-weight: 500; font-size: 14px;"><?php echo htmlspecialchars($vendor['bank_ifsc_code'] ?: 'N/A'); ?></span>
+                            </div>
+                            <div>
+                                <span style="display: block; font-size: 11px; color: #64748b; text-transform: uppercase; font-weight: 600;">Branch</span>
+                                <span style="font-weight: 500; font-size: 14px;"><?php echo htmlspecialchars($vendor['bank_branch'] ?: 'N/A'); ?></span>
+                            </div>
+                        </div>
+                    <?php else: ?>
+                        <div style="font-weight: 500; white-space: pre-wrap; background: var(--bg-color); padding: 15px; border-radius: 8px; border: 1px solid var(--border-color);">
+                            <?php echo !empty($vendor['bank_details']) ? nl2br(htmlspecialchars($vendor['bank_details'])) : 'N/A'; ?>
+                        </div>
+                    <?php endif; ?>
                 </div>
             </div>
         </div>

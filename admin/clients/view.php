@@ -51,14 +51,26 @@ require_once '../../includes/header.php';
         <p><strong>DPIIT Registered:</strong><br><?php echo !empty($client['dpiit_registered']) ? $client['dpiit_registered'] : 'NA'; ?></p>
         <p><strong>Valid Till:</strong><br><?php echo !empty($client['dpiit_valid_till']) ? $client['dpiit_valid_till'] : 'NA'; ?></p>
     </div>
-    <div style="width: 100%; overflow: hidden; display: grid;">
-        <p style="margin-bottom: 4px;"><strong>Company Address:</strong></p>
-        <?php 
-        $full_address = decrypt_data($client['company_address']); 
-        $display_address = !empty($full_address) ? sanitize($full_address) : 'NA';
-        ?>
-        <div class="truncated-address" title="<?php echo htmlspecialchars($display_address); ?>" style="display: block; width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: help; font-size: 14px;">
-            <?php echo $display_address; ?>
+    <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px;">
+        <div style="width: 100%; overflow: hidden; display: grid;">
+            <p style="margin-bottom: 4px;"><strong>Company Address:</strong></p>
+            <?php 
+            $full_address = decrypt_data($client['company_address']); 
+            $display_address = !empty($full_address) ? sanitize($full_address) : 'NA';
+            ?>
+            <div class="truncated-address" title="<?php echo htmlspecialchars($display_address); ?>" style="display: block; width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: help; font-size: 14px;">
+                <?php echo $display_address; ?>
+            </div>
+        </div>
+        <div style="width: 100%; overflow: hidden; display: grid;">
+            <p style="margin-bottom: 4px;"><strong>Postal Address:</strong></p>
+            <?php 
+            $postal_addr_dec = !empty($client['postal_address']) ? decrypt_data($client['postal_address']) : ''; 
+            $display_postal = !empty($postal_addr_dec) ? sanitize($postal_addr_dec) : 'Same as Company Address';
+            ?>
+            <div class="truncated-address" title="<?php echo htmlspecialchars($display_postal); ?>" style="display: block; width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: help; font-size: 14px;">
+                <?php echo $display_postal; ?>
+            </div>
         </div>
     </div>
 

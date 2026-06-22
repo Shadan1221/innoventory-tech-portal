@@ -73,9 +73,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         // Update Client
         $onboarding_date = $_POST['onboarding_date'];
         $company_type = $_POST['company_type'];
+        $title = ($company_type === 'Individual' && isset($_POST['title'])) ? $_POST['title'] : null;
         $company_name = encrypt_data($_POST['company_name']);
         $friendly_name = !empty($_POST['friendly_name']) ? sanitize($_POST['friendly_name']) : null;
         $company_address = encrypt_data($_POST['company_address']);
+        $postal_address = !empty($_POST['postal_address']) ? encrypt_data($_POST['postal_address']) : null;
         $city = sanitize($_POST['city']);
         $state = sanitize($_POST['state']);
         $country = sanitize($_POST['country']);
@@ -86,8 +88,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $notes = !empty($_POST['notes']) ? sanitize($_POST['notes']) : null;
         $description = !empty($_POST['description']) ? sanitize($_POST['description']) : null;
 
-        $stmt = $pdo->prepare("UPDATE clients SET onboarding_date = ?, company_type = ?, title = ?, company_name = ?, friendly_name = ?, company_address = ?, city = ?, state = ?, country = ?, pin_code = ?, gst_number = ?, dpiit_registered = ?, dpiit_valid_till = ?, notes = ?, description = ? WHERE id = ?");
-        $stmt->execute([$onboarding_date, $company_type, $title, $company_name, $friendly_name, $company_address, $city, $state, $country, $pin_code, $gst_number, $dpiit_registered, $dpiit_valid_till, $notes, $description, $id]);
+        $stmt = $pdo->prepare("UPDATE clients SET onboarding_date = ?, company_type = ?, title = ?, company_name = ?, friendly_name = ?, company_address = ?, postal_address = ?, city = ?, state = ?, country = ?, pin_code = ?, gst_number = ?, dpiit_registered = ?, dpiit_valid_till = ?, notes = ?, description = ? WHERE id = ?");
+        $stmt->execute([$onboarding_date, $company_type, $title, $company_name, $friendly_name, $company_address, $postal_address, $city, $state, $country, $pin_code, $gst_number, $dpiit_registered, $dpiit_valid_till, $notes, $description, $id]);
 
         // Handle logo upload (optional)
         if (isset($_FILES['company_logo']) && $_FILES['company_logo']['error'] === 0) {
@@ -176,7 +178,7 @@ require_once '../../includes/header.php';
                 <label class="form-label">Type of Company *</label>
                 <select name="company_type" id="company_type" class="form-input" required>
                     <option value="" disabled>Select</option>
-                    <?php foreach (['Startup', 'DPIIT', 'MSME', 'Small Entity', 'Large Entity', 'Individual'] as $type): ?>
+                    <?php foreach (['Startup', 'DPIIT', 'MSME', 'Small Entity', 'Large Entity', 'Individual', 'Foreign Company', 'Foreign MSME'] as $type): ?>
                         <option value="<?php echo $type; ?>" <?php echo $client['company_type'] === $type ? 'selected' : ''; ?>><?php echo $type; ?></option>
                     <?php endforeach; ?>
                 </select>
@@ -221,6 +223,11 @@ require_once '../../includes/header.php';
         <div class="form-group">
             <label class="form-label">Company Address *</label>
             <textarea name="company_address" class="form-input" required rows="3"><?php echo sanitize(decrypt_data($client['company_address'])); ?></textarea>
+        </div>
+
+        <div class="form-group" style="margin-top: 15px;">
+            <label class="form-label">Postal Address (Optional)</label>
+            <textarea name="postal_address" class="form-input" rows="3" placeholder="Enter postal address if different from company address"><?php echo isset($client['postal_address']) ? sanitize(decrypt_data($client['postal_address'])) : ''; ?></textarea>
         </div>
 
         <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px;">

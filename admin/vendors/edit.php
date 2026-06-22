@@ -108,6 +108,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $company_name = encrypt_data($_POST['company_name']);
         $friendly_name = sanitize($_POST['friendly_name'] ?? '');
         $company_address = encrypt_data($_POST['company_address']);
+        $postal_address = !empty($_POST['postal_address']) ? encrypt_data($_POST['postal_address']) : null;
         $city = sanitize($_POST['city']);
         $state = sanitize($_POST['state']);
         $country = sanitize($_POST['country']);
@@ -115,7 +116,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $gst_number = sanitize($_POST['gst_number']);
         $startup_benefits = $_POST['startup_benefits'];
         $website = sanitize($_POST['website'] ?? '');
-        $bank_details = $_POST['bank_details'] ?? '';
+        $bank_account_name = sanitize($_POST['bank_account_name'] ?? '');
+        $bank_account_number = sanitize($_POST['bank_account_number'] ?? '');
+        $bank_ifsc_code = sanitize($_POST['bank_ifsc_code'] ?? '');
+        $bank_branch = sanitize($_POST['bank_branch'] ?? '');
+
+        // Concatenate for backward compatibility with bank_details
+        $bank_details_parts = [];
+        if (!empty($bank_account_name)) $bank_details_parts[] = "Account Name: " . $bank_account_name;
+        if (!empty($bank_account_number)) $bank_details_parts[] = "Account Number: " . $bank_account_number;
+        if (!empty($bank_ifsc_code)) $bank_details_parts[] = "IFSC Code: " . $bank_ifsc_code;
+        if (!empty($bank_branch)) $bank_details_parts[] = "Branch: " . $bank_branch;
+        $bank_details = implode("\n", $bank_details_parts);
+
         $upi_id = sanitize($_POST['upi_id'] ?? '');
         $work_types = isset($_POST['work_types']) ? json_encode($_POST['work_types']) : json_encode([]);
         $work_types_other = isset($_POST['work_types_other']) ? sanitize($_POST['work_types_other']) : null;
@@ -125,8 +138,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
 
-        $stmt = $pdo->prepare("UPDATE vendors SET onboarding_date = ?, company_type = ?, company_name = ?, friendly_name = ?, company_address = ?, city = ?, state = ?, country = ?, pin_code = ?, gst_number = ?, startup_benefits = ?, website = ?, bank_details = ?, upi_id = ?, work_types = ?, work_types_other = ? WHERE id = ?");
-        $stmt->execute([$onboarding_date, $company_type, $company_name, $friendly_name, $company_address, $city, $state, $country, $pin_code, $gst_number, $startup_benefits, $website, $bank_details, $upi_id, $work_types, $work_types_other, $id]);
+        $stmt = $pdo->prepare("UPDATE vendors SET onboarding_date = ?, company_type = ?, company_name = ?, friendly_name = ?, company_address = ?, postal_address = ?, city = ?, state = ?, country = ?, pin_code = ?, gst_number = ?, startup_benefits = ?, website = ?, bank_details = ?, bank_account_name = ?, bank_account_number = ?, bank_ifsc_code = ?, bank_branch = ?, upi_id = ?, work_types = ?, work_types_other = ? WHERE id = ?");
+        $stmt->execute([$onboarding_date, $company_type, $company_name, $friendly_name, $company_address, $postal_address, $city, $state, $country, $pin_code, $gst_number, $startup_benefits, $website, $bank_details, $bank_account_name, $bank_account_number, $bank_ifsc_code, $bank_branch, $upi_id, $work_types, $work_types_other, $id]);
 
         // Handle logo update
         if (isset($_FILES['company_logo']) && $_FILES['company_logo']['error'] === 0) {
@@ -271,6 +284,11 @@ require_once '../../includes/header.php';
             <textarea name="company_address" class="form-input" required
                 rows="3"><?php echo sanitize(decrypt_data($vendor['company_address'])); ?></textarea>
         </div>
+
+        <div class="form-group" style="margin-top: 15px;">
+            <label class="form-label">Postal Address (Optional)</label>
+            <textarea name="postal_address" class="form-input" rows="3" placeholder="Enter postal address if different from company address"><?php echo isset($vendor['postal_address']) ? sanitize(decrypt_data($vendor['postal_address'])) : ''; ?></textarea>
+        </div>
         <?php echo render_location_selects($vendor['country'], $vendor['state'], $vendor['city']); ?>
         <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; margin-top: 5px;">
             <div class="form-group">
@@ -299,10 +317,36 @@ require_once '../../includes/header.php';
                 <input type="file" name="upi_qr" class="form-input" accept="image/*">
             </div>
         </div>
-        <div class="form-group">
-            <label class="form-label">Bank Details</label>
-            <textarea name="bank_details" class="form-input" rows="3"
-                placeholder="Account name, account number, IFSC, branch..."><?php echo htmlspecialchars($vendor['bank_details'] ?? ''); ?></textarea>
+        <div class="form-group" style="margin-top: 15px;">
+            <label class="form-label" style="font-weight: 600;">Bank Details</label>
+            <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 15px; background: var(--bg-color); padding: 15px; border-radius: 8px; border: 1px solid var(--border-color);">
+                <div class="form-group" style="margin-bottom: 0;">
+                    <label class="form-label">Account Name</label>
+                    <input type="text" name="bank_account_name" class="form-input" value="<?php echo htmlspecialchars($vendor['bank_account_name'] ?? ''); ?>" placeholder="Enter account name">
+                </div>
+                <div class="form-group" style="margin-bottom: 0;">
+                    <label class="form-label">Account Number</label>
+                    <input type="text" name="bank_account_number" class="form-input" value="<?php echo htmlspecialchars($vendor['bank_account_number'] ?? ''); ?>" placeholder="Enter account number">
+                </div>
+                <div class="form-group" style="margin-bottom: 0;">
+                    <label class="form-label">IFSC Code</label>
+                    <input type="text" name="bank_ifsc_code" class="form-input" value="<?php echo htmlspecialchars($vendor['bank_ifsc_code'] ?? ''); ?>" placeholder="Enter IFSC code">
+                </div>
+                <div class="form-group" style="margin-bottom: 0;">
+                    <label class="form-label">Branch</label>
+                    <input type="text" name="bank_branch" class="form-input" value="<?php echo htmlspecialchars($vendor['bank_branch'] ?? ''); ?>" placeholder="Enter branch name">
+                </div>
+            </div>
+            <?php 
+            $has_split_bank = !empty($vendor['bank_account_name']) || !empty($vendor['bank_account_number']) || !empty($vendor['bank_ifsc_code']) || !empty($vendor['bank_branch']);
+            if (!$has_split_bank && !empty($vendor['bank_details'])): 
+            ?>
+                <div class="form-group" style="margin-top: 15px; margin-bottom: 0;">
+                    <label class="form-label">Legacy Bank Details (Read Only)</label>
+                    <textarea class="form-input" rows="3" readonly style="background-color: var(--bg-color); cursor: not-allowed;"><?php echo htmlspecialchars($vendor['bank_details'] ?? ''); ?></textarea>
+                    <small style="color: #ea580c; display: block; margin-top: 5px;">Legacy data detected. Please fill in the fields above to upgrade to the new format.</small>
+                </div>
+            <?php endif; ?>
         </div>
     </div>
 

@@ -291,6 +291,13 @@ function ensure_system_schema($pdo) {
             $pdo->exec("ALTER TABLE orders MODIFY COLUMN work_type ENUM('Patents','Trademarks','Copyrights','Designs','Consultancy','Audit Service','Agreement drafting','Others') NOT NULL");
         }
 
+        // Ensure clients.company_type ENUM includes the new values: 'Foreign Company', 'Foreign MSME'
+        $stmt = $pdo->query("SHOW COLUMNS FROM clients LIKE 'company_type'");
+        $companyTypeInfo = $stmt->fetch();
+        if ($companyTypeInfo && strpos($companyTypeInfo['Type'], 'Foreign Company') === false) {
+            $pdo->exec("ALTER TABLE clients MODIFY COLUMN company_type ENUM('Startup','DPIIT','MSME','Small Entity','Large Entity','Individual','Foreign Company','Foreign MSME') NOT NULL");
+        }
+
         // Auto-heal orders table columns (v3 migration)
         $columns_to_add = [
             'amount_to_pay_vendor' => "DECIMAL(15,2) DEFAULT 0.00 AFTER is_commission_eligible",
@@ -316,13 +323,19 @@ function ensure_system_schema($pdo) {
         $feedback_columns = [
             'vendors' => [
                 'friendly_name' => "VARCHAR(255) DEFAULT NULL AFTER company_name",
+                'postal_address' => "TEXT DEFAULT NULL AFTER company_address",
                 'pin_code'      => "VARCHAR(20)  DEFAULT NULL AFTER country",
                 'website'       => "VARCHAR(255) DEFAULT NULL AFTER pin_code",
                 'bank_details'  => "TEXT         DEFAULT NULL AFTER website",
-                'upi_id'        => "VARCHAR(255) DEFAULT NULL AFTER bank_details",
+                'bank_account_name'   => "VARCHAR(255) DEFAULT NULL AFTER bank_details",
+                'bank_account_number' => "VARCHAR(100) DEFAULT NULL AFTER bank_account_name",
+                'bank_ifsc_code'      => "VARCHAR(50)  DEFAULT NULL AFTER bank_account_number",
+                'bank_branch'         => "VARCHAR(255) DEFAULT NULL AFTER bank_ifsc_code",
+                'upi_id'        => "VARCHAR(255) DEFAULT NULL AFTER bank_branch",
             ],
             'clients' => [
                 'friendly_name' => "VARCHAR(255) DEFAULT NULL AFTER company_name",
+                'postal_address' => "TEXT DEFAULT NULL AFTER company_address",
                 'pin_code'      => "VARCHAR(20)  DEFAULT NULL AFTER country",
                 'logo_path'     => "VARCHAR(255) DEFAULT NULL",
             ],
@@ -554,8 +567,8 @@ function save_custom_suggestion($pdo, $category, $value) {
  * Render a <datalist>-backed text input for "Others" custom values with smart suggestions.
  */
 function render_suggest_input($name, $list_id, $suggestions, $value = '', $placeholder = '', $extra = '') {
-    $html = '<input type="text" name="' . htmlspecialchars($name) . '" list="' . htmlspecialchars($list_id) . '" class="form-input" value="' . htmlspecialchars($value) . '" placeholder="' . htmlspecialchars($placeholder) . '" ' . $extra . '>';
-    $html .= '<datalist id="' . htmlspecialchars($list_id) . '">';
+    $html = '<input type="text" name="' . htmlspecialchars($name) . '" list="' . htmlspecialchars($list_id) . '" autocomplete="off" class="form-input multi-suggest-input" value="' . htmlspecialchars($value) . '" placeholder="' . htmlspecialchars($placeholder) . '" ' . $extra . '>';
+    $html .= '<datalist id="' . htmlspecialchars($list_id) . '" data-original-suggestions="' . htmlspecialchars(json_encode($suggestions)) . '">';
     foreach ($suggestions as $s) {
         $html .= '<option value="' . htmlspecialchars($s) . '"></option>';
     }

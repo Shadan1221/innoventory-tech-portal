@@ -16,9 +16,10 @@ CREATE TABLE IF NOT EXISTS `clients` (
     `id` INT AUTO_INCREMENT PRIMARY KEY,
     `user_id` INT NOT NULL,
     `onboarding_date` DATE NOT NULL,
-    `company_type` ENUM('Startup', 'DPIIT', 'MSME', 'Small Entity', 'Large Entity') NOT NULL,
+    `company_type` ENUM('Startup', 'DPIIT', 'MSME', 'Small Entity', 'Large Entity', 'Individual', 'Foreign Company', 'Foreign MSME') NOT NULL,
     `company_name` TEXT NOT NULL, -- Encrypted
     `company_address` TEXT NOT NULL, -- Encrypted
+    `postal_address` TEXT DEFAULT NULL, -- Encrypted
     `city` VARCHAR(100) NOT NULL,
     `state` VARCHAR(100) NOT NULL,
     `country` VARCHAR(100) NOT NULL,
@@ -105,10 +106,21 @@ CREATE TABLE IF NOT EXISTS `vendors` (
   `onboarding_date` DATE NOT NULL,
   `company_type` ENUM('Pvt. Company','MSME','Firm','Individual') NOT NULL,
   `company_name` TEXT NOT NULL,         -- encrypted
+  `friendly_name` VARCHAR(255) DEFAULT NULL,
   `company_address` TEXT NOT NULL,      -- encrypted
+  `postal_address` TEXT DEFAULT NULL,       -- encrypted
   `city` VARCHAR(100) NOT NULL,
   `state` VARCHAR(100) NOT NULL,
   `country` VARCHAR(100) NOT NULL,
+  `pin_code` VARCHAR(20) DEFAULT NULL,
+  `website` VARCHAR(255) DEFAULT NULL,
+  `bank_details` TEXT DEFAULT NULL,
+  `bank_account_name` VARCHAR(255) DEFAULT NULL,
+  `bank_account_number` VARCHAR(100) DEFAULT NULL,
+  `bank_ifsc_code` VARCHAR(50) DEFAULT NULL,
+  `bank_branch` VARCHAR(255) DEFAULT NULL,
+  `upi_id` VARCHAR(255) DEFAULT NULL,
+  `upi_qr_path` VARCHAR(255) DEFAULT NULL,
   `gst_number` VARCHAR(50) DEFAULT NULL,
   `startup_benefits` ENUM('Yes','No') NOT NULL,
   `logo_path` VARCHAR(255) DEFAULT NULL,
