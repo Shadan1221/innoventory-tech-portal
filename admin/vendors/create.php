@@ -24,47 +24,66 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             throw new Exception("The uploaded files are too large for the server (Total size exceeds $max_size). Please compress your files or upload smaller ones.");
         }
 
+        $is_draft = isset($_POST['save_draft']) ? 1 : 0;
+
         // Clean duplicate check
         $email_to_check = normalize_email_value($_POST['emails'][0] ?? '');
         $phone_to_check = process_phone_input($_POST['phone_codes'] ?? [], $_POST['phones'] ?? [])[0] ?? '';
 
         if (!empty($email_to_check)) {
-            $stmt = $pdo->prepare("SELECT id FROM vendor_emails WHERE (email = ? OR email = ?) AND is_deleted = 0");
-            $stmt->execute([$email_to_check, encrypt_data($email_to_check)]);
-            if ($stmt->fetch()) {
-                throw new Exception("Email $email_to_check already registered to another vendor.");
+            if (is_email_registered($pdo, $email_to_check)) {
+                throw new Exception("Email $email_to_check is already registered in the system.");
             }
         }
         if (!empty($phone_to_check)) {
-            $stmt = $pdo->prepare("SELECT id FROM vendor_phones WHERE phone = ? AND is_deleted = 0");
-            $stmt->execute([encrypt_data($phone_to_check)]);
-            if ($stmt->fetch()) {
-                throw new Exception("Phone $phone_to_check already registered to another vendor.");
+            if (is_phone_registered($pdo, $phone_to_check)) {
+                throw new Exception("Phone $phone_to_check is already registered in the system.");
             }
         }
 
         // SECTION C - Credentials: Create User
-        $username = sanitize($_POST['username']);
-        if (empty($username)) throw new Exception("Username is required.");
+        $username = sanitize($_POST['username'] ?? '');
+        if (empty($username)) {
+            if ($is_draft) {
+                $username = 'draft_vendor_' . uniqid() . '@innoventorysolutions.com';
+            } else {
+                throw new Exception("Username is required.");
+            }
+        }
+        if (!filter_var($username, FILTER_VALIDATE_EMAIL)) {
+            throw new Exception("Username must be a valid email ID.");
+        }
+        $stmt = $pdo->prepare("SELECT id FROM users WHERE username = ?");
+        $stmt->execute([$username]);
+        if ($stmt->fetch()) {
+            throw new Exception("Username / Email '$username' is already registered to another user.");
+        }
         $plain_password = generate_random_password(12);
         $password_hash = password_hash($plain_password, PASSWORD_DEFAULT);
         
-        $stmt = $pdo->prepare("INSERT INTO users (username, password_hash, role, password_change_required) VALUES (?, ?, 'vendor', 1)");
-        $stmt->execute([$username, $password_hash]);
+        $login_disabled = isset($_POST['login_disabled']) ? 1 : 0;
+        $stmt = $pdo->prepare("INSERT INTO users (username, password_hash, role, password_change_required, login_disabled) VALUES (?, ?, 'vendor', 1, ?)");
+        $stmt->execute([$username, $password_hash, $login_disabled]);
         $user_id = $pdo->lastInsertId();
 
         // SECTION A - Basic Info: Create Vendor
-        $onboarding_date = $_POST['onboarding_date'];
-        $company_type = $_POST['company_type'];
-        $company_name = encrypt_data($_POST['company_name']);
+        $onboarding_date = !empty($_POST['onboarding_date']) ? $_POST['onboarding_date'] : date('Y-m-d');
+        $company_type = !empty($_POST['company_type']) ? $_POST['company_type'] : 'Firm';
+        
+        $raw_company_name = !empty($_POST['company_name']) ? $_POST['company_name'] : ('Draft Vendor ' . date('Y-m-d H:i'));
+        $company_name = encrypt_data($raw_company_name);
+        
         $friendly_name = sanitize($_POST['friendly_name'] ?? '');
-        $company_address = encrypt_data($_POST['company_address']);
-        $city = sanitize($_POST['city']);
-        $state = sanitize($_POST['state']);
-        $country = sanitize($_POST['country']);
+        
+        $raw_company_address = !empty($_POST['company_address']) ? $_POST['company_address'] : 'Draft Address';
+        $company_address = encrypt_data($raw_company_address);
+        
+        $city = !empty($_POST['city']) ? sanitize($_POST['city']) : 'Draft City';
+        $state = !empty($_POST['state']) ? sanitize($_POST['state']) : 'Draft State';
+        $country = !empty($_POST['country']) ? sanitize($_POST['country']) : 'India';
         $pin_code = sanitize($_POST['pin_code'] ?? '');
-        $gst_number = sanitize($_POST['gst_number']);
-        $startup_benefits = $_POST['startup_benefits'];
+        $gst_number = sanitize($_POST['gst_number'] ?? '');
+        $startup_benefits = !empty($_POST['startup_benefits']) ? $_POST['startup_benefits'] : 'No';
         // Item 15: business / financial details
         $website = sanitize($_POST['website'] ?? '');
         $bank_account_name = sanitize($_POST['bank_account_name'] ?? '');
@@ -94,8 +113,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         $postal_address = !empty($_POST['postal_address']) ? encrypt_data($_POST['postal_address']) : null;
 
-        $stmt = $pdo->prepare("INSERT INTO vendors (user_id, onboarding_date, company_type, company_name, friendly_name, company_address, postal_address, city, state, country, pin_code, gst_number, startup_benefits, website, bank_details, bank_account_name, bank_account_number, bank_ifsc_code, bank_branch, upi_id, work_types, work_types_other) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
-        $stmt->execute([$user_id, $onboarding_date, $company_type, $company_name, $friendly_name, $company_address, $postal_address, $city, $state, $country, $pin_code, $gst_number, $startup_benefits, $website, $bank_details, $bank_account_name, $bank_account_number, $bank_ifsc_code, $bank_branch, $upi_id, $work_types, $work_types_other]);
+        $stmt = $pdo->prepare("INSERT INTO vendors (user_id, onboarding_date, company_type, company_name, friendly_name, company_address, postal_address, city, state, country, pin_code, gst_number, startup_benefits, website, bank_details, bank_account_name, bank_account_number, bank_ifsc_code, bank_branch, upi_id, work_types, work_types_other, is_draft) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+        $stmt->execute([$user_id, $onboarding_date, $company_type, $company_name, $friendly_name, $company_address, $postal_address, $city, $state, $country, $pin_code, $gst_number, $startup_benefits, $website, $bank_details, $bank_account_name, $bank_account_number, $bank_ifsc_code, $bank_branch, $upi_id, $work_types, $work_types_other, $is_draft]);
         $vendor_id = $pdo->lastInsertId();
 
         // Handle UPI QR Code
@@ -133,11 +152,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         
         if (isset($_POST['emails'])) {
-            $stmt = $pdo->prepare("INSERT INTO vendor_emails (vendor_id, email, is_primary) VALUES (?, ?, ?)");
+            $otp_emails = $_POST['otp_emails'] ?? [];
+            $stmt = $pdo->prepare("INSERT INTO vendor_emails (vendor_id, email, is_primary, is_otp) VALUES (?, ?, ?, ?)");
             foreach ($_POST['emails'] as $index => $email) {
                 $email = normalize_email_value($email);
                 if (!empty($email)) {
-                    $stmt->execute([$vendor_id, $email, ($index === 0 ? 1 : 0)]);
+                    $is_primary = ($index === 0) ? 1 : 0;
+                    $is_otp = in_array($index, $otp_emails) ? 1 : 0;
+                    if ($is_primary) $is_otp = 1; // Primary always gets OTP
+                    $stmt->execute([$vendor_id, $email, $is_primary, $is_otp]);
                 }
             }
         }
@@ -181,23 +204,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         // Send Welcome Email
         $mail_sent = false;
-        if (isset($_POST['emails'][0]) && !empty($_POST['emails'][0])) {
+        if (!$is_draft && isset($_POST['emails'][0]) && !empty($_POST['emails'][0])) {
             $primary_email = normalize_email_value($_POST['emails'][0]);
-            $subject = "Welcome to Innoventory Solutions - Your Account is Ready";
-            $login_link = BASE_URL . '/index.php';
-            $message = "
-                <h2>Welcome to Innoventory Solutions</h2>
-                <p>Your vendor account has been created successfully. Below are your login credentials:</p>
-                <p><strong>Username:</strong> $username</p>
-                <p><strong>Password:</strong> $plain_password</p>
-                <p>Please login here: <a href='$login_link'>$login_link</a></p>
-                <p><strong>IMPORTANT:</strong> For security reasons, you are required to change your password immediately upon your first login.</p>
-                <p>Best Regards,<br>Innoventory Solutions Team</p>
-            ";
-            $mail_sent = send_email($primary_email, $subject, $message);
+            $vendor_name = $_POST['company_name'] ?? 'Vendor';
+            $mail_sent = send_welcome_email($primary_email, $vendor_name, $username, $plain_password, 'vendor');
         }
 
-        if ($mail_sent) {
+        if ($is_draft) {
+            $msg = 'Vendor saved as draft successfully.';
+        } elseif ($mail_sent) {
             $msg = 'The details and credentials have been sent to your mail ' . htmlspecialchars($primary_email) . ' please check your mail.';
         } else {
             $msg = 'Vendor onboarded successfully, but the email could not be sent. Username: ' . htmlspecialchars($username) . ' / Password: ' . htmlspecialchars($plain_password);
@@ -319,16 +334,22 @@ require_once '../../includes/header.php';
                 <label class="form-label">Company Email IDs *</label>
                 <?php if (isset($_POST['emails'])): ?>
                     <?php foreach ($_POST['emails'] as $i => $email): ?>
-                         <div style="display: flex; gap: 10px; margin-bottom: 5px;">
+                         <div style="display: flex; gap: 10px; margin-bottom: 5px; align-items: center;" class="email-entry">
                             <input type="email" name="emails[]" class="form-input" required value="<?php echo htmlspecialchars($email); ?>">
+                            <label style="display: flex; align-items: center; gap: 5px; font-size: 13px; white-space: nowrap; margin: 0;">
+                                <input type="checkbox" name="otp_emails[]" value="<?php echo $i; ?>" <?php echo ($i === 0 || in_array($i, $_POST['otp_emails'] ?? [])) ? 'checked' : ''; ?> <?php echo $i === 0 ? 'onclick="return false;" style="opacity:0.5;" title="Primary email must receive OTP"' : ''; ?>> Receive OTP
+                            </label>
                             <button type="button" class="btn btn-secondary <?php echo $i === 0 ? 'add-email' : 'remove-field'; ?>"><?php echo $i === 0 ? '+' : '-'; ?></button>
                         </div>
                     <?php endforeach; ?>
                 <?php else: ?>
-                    <div style="display: flex; gap: 10px; margin-bottom: 5px;">
+                    <div style="display: flex; gap: 10px; margin-bottom: 5px; align-items: center;" class="email-entry">
                         <input type="email" name="emails[]" class="form-input email-unique-check" required 
                                pattern="[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}" 
                                title="Please enter a valid email address">
+                        <label style="display: flex; align-items: center; gap: 5px; font-size: 13px; white-space: nowrap; margin: 0;">
+                            <input type="checkbox" name="otp_emails[]" value="0" checked onclick="return false;" style="opacity:0.5;" title="Primary email must receive OTP"> Receive OTP
+                        </label>
                         <button type="button" class="btn btn-secondary add-email">+</button>
                     </div>
                 <?php endif; ?>
@@ -351,7 +372,7 @@ require_once '../../includes/header.php';
 
         <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px;">
             <div class="form-group"><label class="form-label">GST</label><input type="file" name="gst_file[]" class="form-input" multiple></div>
-            <div class="form-group"><label class="form-label">NDA *</label><input type="file" name="nda[]" class="form-input" required multiple></div>
+            <div class="form-group"><label class="form-label">NDA</label><input type="file" name="nda[]" class="form-input" multiple></div>
             <div class="form-group"><label class="form-label">Agreement</label><input type="file" name="agreement[]" class="form-input" multiple></div>
         </div>
     </div>
@@ -405,8 +426,8 @@ require_once '../../includes/header.php';
         <h3>Section C — Credentials</h3>
         <div style="display: grid; grid-template-columns: repeat(1, 1fr); gap: 20px;">
             <div class="form-group">
-                <label class="form-label">Username *</label>
-                <input type="text" name="username" id="username" class="form-input" required pattern="[a-zA-Z0-9_]{4,}" value="<?php echo htmlspecialchars($_POST['username'] ?? ''); ?>">
+                <label class="form-label">Username * <span style="font-weight: normal; color: var(--text-muted);">(Username will be the primary email ID)</span></label>
+                <input type="email" name="username" id="username" class="form-input" required pattern="[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}" title="Please enter a valid email address" value="<?php echo htmlspecialchars($_POST['username'] ?? ''); ?>">
                 <small style="display: block; margin-top: 5px; color: #64748b; font-size: 13px;">
                     <em>Note: An auto-generated password will be sent to the company email ID provided above.</em>
                 </small>
@@ -454,7 +475,20 @@ require_once '../../includes/header.php';
         </div>
     </div>
 
-    <div style="margin: 30px 0;"><button type="submit" class="btn btn-primary" style="padding: 15px 60px;">Onboard Vendor</button></div>
+    <!-- Disable Login Checkbox -->
+    <div class="widget-card" style="margin-top: 20px;">
+        <label style="display: flex; align-items: center; gap: 10px; cursor: pointer; font-weight: 500; color: var(--text-color);">
+            <input type="checkbox" name="login_disabled" value="1" style="width: 18px; height: 18px; cursor: pointer;">
+            Do you want to disable their login?
+        </label>
+    </div>
+
+    <div style="margin: 30px 0; display: flex; gap: 15px; align-items: center;">
+        <button type="submit" name="save_vendor" class="btn btn-primary" style="padding: 15px 60px;">Onboard Vendor</button>
+        <button type="submit" name="save_draft" class="btn btn-secondary" style="padding: 15px 30px; border: 2px dashed var(--border-color); background: none; color: var(--text-color);" onclick="document.getElementById('vendorForm').querySelectorAll('[required]').forEach(el => el.removeAttribute('required'));">
+            Save as Draft
+        </button>
+    </div>
 </form>
 
 <script>
@@ -468,7 +502,8 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     document.querySelector('.add-email').addEventListener('click', () => {
-        addField('email_container', `<div style="display: flex; gap: 10px; margin-bottom: 5px;"><input type="email" name="emails[]" class="form-input" required><button type="button" class="btn btn-secondary remove-field">-</button></div>`);
+        const count = document.querySelectorAll('.email-entry').length;
+        addField('email_container', `<div style="display: flex; gap: 10px; margin-bottom: 5px; align-items: center;" class="email-entry"><input type="email" name="emails[]" class="form-input" required><label style="display: flex; align-items: center; gap: 5px; font-size: 13px; white-space: nowrap; margin: 0;"><input type="checkbox" name="otp_emails[]" value="${count}"> Receive OTP</label><button type="button" class="btn btn-secondary remove-field">-</button></div>`);
     });
 
     document.querySelector('.add-phone').addEventListener('click', (e) => {
@@ -516,6 +551,11 @@ document.addEventListener('DOMContentLoaded', function() {
     });
 
     document.getElementById('vendorForm')?.addEventListener('submit', function(e) {
+        document.querySelectorAll('.email-entry').forEach((entry, index) => {
+            const checkbox = entry.querySelector('input[type="checkbox"][name="otp_emails[]"]');
+            if (checkbox) checkbox.value = index;
+        });
+
         const phoneRegex = /^[6-9]\d{9}$/;
 
         const phoneInputs = document.querySelectorAll('.phone-field');
@@ -559,14 +599,20 @@ document.addEventListener('DOMContentLoaded', function() {
             const code = codeSelect ? codeSelect.value : '';
             value = (code + (input.value || '')).trim();
         }
-        if (!value) return;
+        if (!value) {
+            const feedback = input.parentNode.querySelector('.uniqueness-feedback');
+            if (feedback) feedback.innerHTML = '';
+            return;
+        }
 
-        let feedback = input.nextElementSibling;
-        if (!feedback || !feedback.classList.contains('uniqueness-feedback')) {
+        let feedback = input.parentNode.querySelector('.uniqueness-feedback');
+        if (!feedback) {
             feedback = document.createElement('div');
             feedback.className = 'uniqueness-feedback';
             feedback.style.fontSize = '0.8rem';
             feedback.style.marginTop = '2px';
+            feedback.style.display = 'block';
+            feedback.style.width = '100%';
             input.parentNode.appendChild(feedback);
         }
 
@@ -586,11 +632,46 @@ document.addEventListener('DOMContentLoaded', function() {
             });
     }
 
+    function checkUsernameUniqueness(input) {
+        const value = input.value.trim();
+        if (!value) {
+            const feedback = input.parentNode.querySelector('.uniqueness-feedback');
+            if (feedback) feedback.innerHTML = '';
+            return;
+        }
+        let feedback = input.parentNode.querySelector('.uniqueness-feedback');
+        if (!feedback) {
+            feedback = document.createElement('div');
+            feedback.className = 'uniqueness-feedback';
+            feedback.style.fontSize = '0.8rem';
+            feedback.style.marginTop = '2px';
+            feedback.style.display = 'block';
+            feedback.style.width = '100%';
+            input.parentNode.appendChild(feedback);
+        }
+        feedback.innerHTML = 'Checking...';
+        fetch(`check-username.php?username=${encodeURIComponent(value)}`)
+            .then(r => r.json())
+            .then(data => {
+                if (data.exists) {
+                    feedback.innerHTML = '<span style="color:red;">✗ Email/Username already registered</span>';
+                    input.setCustomValidity('This email is already registered.');
+                } else {
+                    feedback.innerHTML = '<span style="color:green;">✓ Username/Email available</span>';
+                    input.setCustomValidity('');
+                }
+            });
+    }
+
     document.addEventListener('blur', function(e) {
-        if (e.target.classList.contains('email-unique-check')) {
+        if (e.target.id === 'username') {
+            checkUsernameUniqueness(e.target);
+            return;
+        }
+        if (e.target.type === 'email') {
             checkUniqueness(e.target, 'email');
         }
-        if (e.target.name === 'phones[]') {
+        if (e.target.name === 'phones[]' || (e.target.name && e.target.name.includes('[phone]'))) {
             checkUniqueness(e.target, 'phone');
         }
     }, true);

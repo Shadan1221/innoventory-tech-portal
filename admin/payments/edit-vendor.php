@@ -152,10 +152,10 @@ require_once '../../includes/header.php';
                     <small style="color: gray;">Separate multiple invoice numbers with commas</small>
                 </div>
                 <div class="form-group">
-                    <label class="form-label">Total Amount Decided *</label>
+                    <label class="form-label">Pending Amount</label>
                     <div style="position: relative;">
                         <span style="position: absolute; left: 12px; top: 10px; color: gray;">₹</span>
-                        <input type="number" step="0.01" name="amount_decided" class="form-input" style="padding-left: 25px;" value="<?php echo $record['amount_decided']; ?>" required>
+                        <input type="number" step="0.01" name="amount_decided" class="form-input" style="padding-left: 25px; opacity: 0.65; cursor: not-allowed;" value="<?php echo $record['amount_decided']; ?>" readonly>
                     </div>
                 </div>
                 <div class="form-group">

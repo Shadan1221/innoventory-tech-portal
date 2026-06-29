@@ -19,28 +19,32 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             throw new Exception("The uploaded files are too large for the server (Total size exceeds $max_size). Please compress your files or upload smaller ones.");
         }
 
+        $is_draft = isset($_POST['save_draft']) ? 1 : 0;
+
         // Clean duplicate check
         $email_to_check = normalize_email_value($_POST['emails'][0] ?? '');
         $phone_to_check = process_phone_input($_POST['phone_codes'] ?? [], $_POST['phones'] ?? [])[0] ?? '';
 
         if (!empty($email_to_check)) {
-            $stmt = $pdo->prepare("SELECT id FROM client_emails WHERE (email = ? OR email = ?) AND is_deleted = 0");
-            $stmt->execute([$email_to_check, encrypt_data($email_to_check)]);
-            if ($stmt->fetch()) {
-                throw new Exception("Email $email_to_check already registered to another client.");
+            if (is_email_registered($pdo, $email_to_check)) {
+                throw new Exception("Email $email_to_check is already registered in the system.");
             }
         }
         if (!empty($phone_to_check)) {
-            $stmt = $pdo->prepare("SELECT id FROM client_phones WHERE phone = ? AND is_deleted = 0");
-            $stmt->execute([encrypt_data($phone_to_check)]);
-            if ($stmt->fetch()) {
-                throw new Exception("Phone $phone_to_check already registered to another client.");
+            if (is_phone_registered($pdo, $phone_to_check)) {
+                throw new Exception("Phone $phone_to_check is already registered in the system.");
             }
         }
 
         // 1. Create User
         $username = isset($_POST['username']) ? sanitize($_POST['username']) : '';
-        if (empty($username)) throw new Exception("Username is required.");
+        if (empty($username)) {
+            if ($is_draft) {
+                $username = 'draft_client_' . uniqid() . '@innoventorysolutions.com';
+            } else {
+                throw new Exception("Username is required.");
+            }
+        }
         
         $stmt = $pdo->prepare("SELECT id FROM users WHERE username = ?");
         $stmt->execute([$username]);
@@ -50,31 +54,39 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         
         $plain_password = generate_random_password();
         $password_hash = password_hash($plain_password, PASSWORD_DEFAULT);
+        
+        $login_disabled = isset($_POST['login_disabled']) ? 1 : 0;
 
-        $stmt = $pdo->prepare("INSERT INTO users (username, password_hash, role, password_change_required, is_deleted) VALUES (?, ?, 'client', 1, 0)");
-        $stmt->execute([$username, $password_hash]);
+        $stmt = $pdo->prepare("INSERT INTO users (username, password_hash, role, password_change_required, login_disabled, is_deleted) VALUES (?, ?, 'client', 1, ?, 0)");
+        $stmt->execute([$username, $password_hash, $login_disabled]);
         $user_id = $pdo->lastInsertId();
 
         // 2. Create Client
-        $onboarding_date = $_POST['onboarding_date'];
-        $company_type = $_POST['company_type'];
+        $onboarding_date = !empty($_POST['onboarding_date']) ? $_POST['onboarding_date'] : date('Y-m-d');
+        $company_type = !empty($_POST['company_type']) ? $_POST['company_type'] : 'Startup';
         $title = ($company_type === 'Individual' && isset($_POST['title'])) ? $_POST['title'] : null;
-        $company_name = encrypt_data($_POST['company_name']);
+        
+        $raw_company_name = !empty($_POST['company_name']) ? $_POST['company_name'] : ('Draft Client ' . date('Y-m-d H:i'));
+        $company_name = encrypt_data($raw_company_name);
+        
         $friendly_name = !empty($_POST['friendly_name']) ? sanitize($_POST['friendly_name']) : null;
-        $company_address = encrypt_data($_POST['company_address']);
+        
+        $raw_company_address = !empty($_POST['company_address']) ? $_POST['company_address'] : 'Draft Address';
+        $company_address = encrypt_data($raw_company_address);
+        
         $postal_address = !empty($_POST['postal_address']) ? encrypt_data($_POST['postal_address']) : null;
-        $city = sanitize($_POST['city']);
-        $state = sanitize($_POST['state']);
-        $country = sanitize($_POST['country']);
+        $city = !empty($_POST['city']) ? sanitize($_POST['city']) : 'Draft City';
+        $state = !empty($_POST['state']) ? sanitize($_POST['state']) : 'Draft State';
+        $country = !empty($_POST['country']) ? sanitize($_POST['country']) : 'India';
         $pin_code = !empty($_POST['pin_code']) ? sanitize($_POST['pin_code']) : null;
-        $gst_number = sanitize($_POST['gst_number']);
-        $dpiit_registered = $_POST['dpiit_registered'];
+        $gst_number = sanitize($_POST['gst_number'] ?? '');
+        $dpiit_registered = !empty($_POST['dpiit_registered']) ? $_POST['dpiit_registered'] : 'No';
         $dpiit_valid_till = !empty($_POST['dpiit_valid_till']) ? $_POST['dpiit_valid_till'] : null;
         $notes = !empty($_POST['notes']) ? sanitize($_POST['notes']) : null;
         $description = !empty($_POST['description']) ? sanitize($_POST['description']) : null;
 
-        $stmt = $pdo->prepare("INSERT INTO clients (user_id, onboarding_date, company_type, title, company_name, friendly_name, company_address, postal_address, city, state, country, pin_code, gst_number, dpiit_registered, dpiit_valid_till, notes, description) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
-        $stmt->execute([$user_id, $onboarding_date, $company_type, $title, $company_name, $friendly_name, $company_address, $postal_address, $city, $state, $country, $pin_code, $gst_number, $dpiit_registered, $dpiit_valid_till, $notes, $description]);
+        $stmt = $pdo->prepare("INSERT INTO clients (user_id, onboarding_date, company_type, title, company_name, friendly_name, company_address, postal_address, city, state, country, pin_code, gst_number, dpiit_registered, dpiit_valid_till, notes, description, is_draft) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+        $stmt->execute([$user_id, $onboarding_date, $company_type, $title, $company_name, $friendly_name, $company_address, $postal_address, $city, $state, $country, $pin_code, $gst_number, $dpiit_registered, $dpiit_valid_till, $notes, $description, $is_draft]);
         $client_id = $pdo->lastInsertId();
 
         // 2.5 Logo upload (optional)
@@ -91,11 +103,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         // 3. Insert Emails
         if (isset($_POST['emails'])) {
-            $stmt = $pdo->prepare("INSERT INTO client_emails (client_id, email, is_primary) VALUES (?, ?, ?)");
+            $otp_emails = $_POST['otp_emails'] ?? [];
+            $stmt = $pdo->prepare("INSERT INTO client_emails (client_id, email, is_primary, is_otp) VALUES (?, ?, ?, ?)");
             foreach ($_POST['emails'] as $index => $email) {
                 $email = normalize_email_value($email);
                 if (!empty($email)) {
-                    $stmt->execute([$client_id, $email, ($index === 0 ? 1 : 0)]);
+                    $is_primary = ($index === 0) ? 1 : 0;
+                    $is_otp = in_array($index, $otp_emails) ? 1 : 0;
+                    if ($is_primary) $is_otp = 1; // Primary always gets OTP
+                    $stmt->execute([$client_id, $email, $is_primary, $is_otp]);
                 }
             }
         }
@@ -164,23 +180,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         
         // 7. Send Welcome Email
         $mail_sent = false;
-        if (isset($_POST['emails'][0]) && !empty($_POST['emails'][0])) {
+        if (!$is_draft && isset($_POST['emails'][0]) && !empty($_POST['emails'][0])) {
             $primary_email = normalize_email_value($_POST['emails'][0]);
-            $subject = "Welcome to Innoventory Solutions - Your Account is Ready";
-            $login_link = BASE_URL . '/index.php';
-            $message = "
-                <h2>Welcome to Innoventory Solutions</h2>
-                <p>Your account has been created successfully. Below are your login credentials:</p>
-                <p><strong>Username:</strong> $username</p>
-                <p><strong>Password:</strong> $plain_password</p>
-                <p>Please login here: <a href='$login_link'>$login_link</a></p>
-                <p><strong>IMPORTANT:</strong> For security reasons, you are required to change your password immediately upon your first login.</p>
-                <p>Best Regards,<br>Innoventory Solutions Team</p>
-            ";
-            $mail_sent = send_email($primary_email, $subject, $message);
+            $client_name = $_POST['company_name'] ?? 'Client';
+            $mail_sent = send_welcome_email($primary_email, $client_name, $username, $plain_password, 'client');
         }
 
-        if ($mail_sent) {
+        if ($is_draft) {
+            $msg = 'Client saved as draft successfully.';
+        } elseif ($mail_sent) {
             $msg = 'The details and credentials have been sent to your mail ' . htmlspecialchars($primary_email) . ' please check your mail.';
         } else {
             $msg = 'Client onboarded successfully, but the email could not be sent. Username: ' . htmlspecialchars($username) . ' / Password: ' . htmlspecialchars($plain_password);
@@ -313,16 +321,22 @@ require_once '../../includes/header.php';
                 <label class="form-label">Company Email IDs *</label>
                 <?php if (isset($_POST['emails'])): ?>
                     <?php foreach ($_POST['emails'] as $i => $email): ?>
-                        <div style="display: flex; gap: 10px; margin-bottom: 5px;">
-                            <input type="email" name="emails[]" class="form-input" required value="<?php echo htmlspecialchars($email); ?>">
+                        <div style="display: flex; gap: 10px; margin-bottom: 5px; align-items: center;" class="email-entry">
+                            <input type="email" name="emails[]" class="form-input email-unique-check" required value="<?php echo htmlspecialchars($email); ?>">
+                            <label style="display: flex; align-items: center; gap: 5px; font-size: 13px; white-space: nowrap; margin: 0;">
+                                <input type="checkbox" name="otp_emails[]" value="<?php echo $i; ?>" <?php echo ($i === 0 || in_array($i, $_POST['otp_emails'] ?? [])) ? 'checked' : ''; ?> <?php echo $i === 0 ? 'onclick="return false;" style="opacity:0.5;" title="Primary email must receive OTP"' : ''; ?>> Receive OTP
+                            </label>
                             <button type="button" class="btn btn-secondary <?php echo $i === 0 ? 'add-email' : 'remove-field'; ?>"><?php echo $i === 0 ? '+' : '-'; ?></button>
                         </div>
                     <?php endforeach; ?>
                 <?php else: ?>
-                    <div style="display: flex; gap: 10px; margin-bottom: 5px;">
+                    <div style="display: flex; gap: 10px; margin-bottom: 5px; align-items: center;" class="email-entry">
                         <input type="email" name="emails[]" class="form-input email-unique-check" required 
                                pattern="[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}" 
                                title="Please enter a valid email address">
+                        <label style="display: flex; align-items: center; gap: 5px; font-size: 13px; white-space: nowrap; margin: 0;">
+                            <input type="checkbox" name="otp_emails[]" value="0" checked onclick="return false;" style="opacity:0.5;" title="Primary email must receive OTP"> Receive OTP
+                        </label>
                         <button type="button" class="btn btn-secondary add-email">+</button>
                     </div>
                 <?php endif; ?>
@@ -392,20 +406,20 @@ require_once '../../includes/header.php';
                 <input type="file" name="gst_file[]" class="form-input" multiple>
             </div>
             <div class="form-group">
-                <label class="form-label">NDA *</label>
-                <input type="file" name="nda[]" class="form-input" required multiple>
+                <label class="form-label">NDA</label>
+                <input type="file" name="nda[]" class="form-input" multiple>
             </div>
             <div class="form-group">
-                <label class="form-label">Agreement *</label>
-                <input type="file" name="agreement[]" class="form-input" required multiple>
+                <label class="form-label">Agreement</label>
+                <input type="file" name="agreement[]" class="form-input" multiple>
             </div>
             <div class="form-group">
-                <label class="form-label">Quotation *</label>
-                <input type="file" name="quotation[]" class="form-input" required multiple>
+                <label class="form-label">Quotation</label>
+                <input type="file" name="quotation[]" class="form-input" multiple>
             </div>
             <div class="form-group">
-                <label class="form-label">PAN Card *</label>
-                <input type="file" name="pan_card[]" class="form-input" required multiple>
+                <label class="form-label">PAN Card</label>
+                <input type="file" name="pan_card[]" class="form-input" multiple>
             </div>
             <div class="form-group">
                 <label class="form-label">Udhyam Registration</label>
@@ -430,8 +444,19 @@ require_once '../../includes/header.php';
         </div>
     </div>
 
-    <div style="margin-top: 30px;">
-        <button type="submit" class="btn btn-primary" style="padding: 15px 40px;">Onboard Client</button>
+    <!-- Disable Login Checkbox -->
+    <div class="widget-card" style="margin-top: 20px;">
+        <label style="display: flex; align-items: center; gap: 10px; cursor: pointer; font-weight: 500; color: var(--text-color);">
+            <input type="checkbox" name="login_disabled" value="1" style="width: 18px; height: 18px; cursor: pointer;">
+            Do you want to disable their login?
+        </label>
+    </div>
+
+    <div style="margin-top: 30px; display: flex; gap: 15px; align-items: center;">
+        <button type="submit" name="save_client" class="btn btn-primary" style="padding: 15px 40px;">Onboard Client</button>
+        <button type="submit" name="save_draft" class="btn btn-secondary" style="padding: 15px 30px; border: 2px dashed var(--border-color); background: none; color: var(--text-color);" onclick="document.getElementById('clientForm').querySelectorAll('[required]').forEach(el => el.removeAttribute('required'));">
+            Save as Draft
+        </button>
     </div>
 </form>
 
@@ -477,7 +502,15 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     document.querySelector('.add-email').addEventListener('click', () => {
-        addField('email_container', `<div style="display: flex; gap: 10px; margin-bottom: 5px;"><input type="email" name="emails[]" class="form-input" required><button type="button" class="btn btn-secondary remove-field">-</button></div>`);
+        const count = document.querySelectorAll('.email-entry').length;
+        addField('email_container', `<div style="display: flex; gap: 10px; margin-bottom: 5px; align-items: center;" class="email-entry"><input type="email" name="emails[]" class="form-input email-unique-check" required><label style="display: flex; align-items: center; gap: 5px; font-size: 13px; white-space: nowrap; margin: 0;"><input type="checkbox" name="otp_emails[]" value="${count}"> Receive OTP</label><button type="button" class="btn btn-secondary remove-field">-</button></div>`);
+    });
+
+    document.getElementById('clientForm').addEventListener('submit', function() {
+        document.querySelectorAll('.email-entry').forEach((entry, index) => {
+            const checkbox = entry.querySelector('input[type="checkbox"][name="otp_emails[]"]');
+            if (checkbox) checkbox.value = index;
+        });
     });
 
     document.querySelector('.add-phone').addEventListener('click', (e) => {

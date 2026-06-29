@@ -16,17 +16,6 @@ if (empty($phone)) {
 
 ensure_system_schema($pdo);
 
-$table = ($type === 'vendor') ? 'vendor_phones' : 'client_phones';
-$parent_col = ($type === 'vendor') ? 'vendor_id' : 'client_id';
-
-$encrypted_phone = encrypt_data($phone);
-$sql = "SELECT $parent_col as parent_id FROM $table WHERE phone = ? AND is_deleted = 0";
-if ($exclude_id) {
-    $sql .= " AND $parent_col != $exclude_id";
-}
-
-$stmt = $pdo->prepare($sql);
-$stmt->execute([$encrypted_phone]);
-$exists = (bool)$stmt->fetch();
+$exists = is_phone_registered($pdo, $phone, $type, $exclude_id);
 
 echo json_encode(['exists' => $exists]);

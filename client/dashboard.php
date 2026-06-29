@@ -110,7 +110,7 @@ require_once '../includes/header.php';
                 <tbody>
                     <?php foreach ($work_items as $item): ?>
                         <tr>
-                            <td><a href="<?php echo asset('client/reports.php?ref=' . $item['order_ref']); ?>" style="color: var(--primary-blue); text-decoration: none;"><?php echo $item['order_ref']; ?></a></td>
+                            <td><a href="<?php echo asset('client/orders.php?ref=' . $item['order_ref']); ?>" style="color: var(--primary-blue); text-decoration: none;"><?php echo $item['order_ref']; ?></a></td>
                             <td style="color: <?php echo $item['days_left'] < 7 ? 'red' : 'inherit'; ?>; font-weight: bold;"><?php echo $item['days_left']; ?></td>
                             <td><?php echo $item['status']; ?></td>
                         </tr>
@@ -142,7 +142,7 @@ require_once '../includes/header.php';
                     <?php foreach ($payment_items as $item): ?>
                         <tr>
                             <td><?php echo $item['invoice_no']; ?></td>
-                            <td><a href="<?php echo asset('client/reports.php?ref=' . $item['order_ref']); ?>" style="color: var(--primary-blue); text-decoration: none;"><?php echo $item['order_ref']; ?></a></td>
+                            <td><a href="<?php echo asset('client/orders.php?ref=' . $item['order_ref']); ?>" style="color: var(--primary-blue); text-decoration: none;"><?php echo $item['order_ref']; ?></a></td>
                             <td><?php echo date('d-M-Y', strtotime($item['expected_date'])); ?></td>
                             <td style="color: #ef4444; font-weight: bold;">₹<?php echo number_format($item['pending_amount'], 2); ?></td>
                         </tr>

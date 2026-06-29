@@ -312,10 +312,10 @@ require_once '../../includes/header.php';
                         <small style="color: gray;">Separate multiple invoice numbers with commas</small>
                     </div>
                     <div class="form-group">
-                        <label class="form-label">Amount Expected *</label>
+                        <label class="form-label">Pending Amount</label>
                         <div style="position: relative;">
                             <span style="position: absolute; left: 10px; top: 10px; color: gray;">₹</span>
-                            <input type="number" step="0.01" name="amount_expected" class="form-input" style="padding-left: 25px;" required value="<?php echo $existing_payment_record ? $existing_payment_record['amount_expected'] : $grand_total; ?>">
+                            <input type="number" step="0.01" name="amount_expected" class="form-input" style="padding-left: 25px; opacity: 0.65; cursor: not-allowed;" readonly value="<?php echo $existing_payment_record ? $existing_payment_record['amount_expected'] : $grand_total; ?>">
                         </div>
                     </div>
                     <div class="form-group">
@@ -337,10 +337,10 @@ require_once '../../includes/header.php';
                         <small style="color: gray;">Separate multiple invoice numbers with commas</small>
                     </div>
                     <div class="form-group">
-                        <label class="form-label">Amount Decided *</label>
+                        <label class="form-label">Pending Amount</label>
                         <div style="position: relative;">
                             <span style="position: absolute; left: 10px; top: 10px; color: gray;">₹</span>
-                            <input type="number" step="0.01" name="amount_decided" class="form-input" style="padding-left: 25px;" required value="<?php echo $existing_payment_record ? $existing_payment_record['amount_decided'] : ''; ?>">
+                            <input type="number" step="0.01" name="amount_decided" class="form-input" style="padding-left: 25px; opacity: 0.65; cursor: not-allowed;" readonly value="<?php echo $existing_payment_record ? $existing_payment_record['amount_decided'] : $selected_order_info['amount_to_pay_vendor']; ?>">
                         </div>
                     </div>
                     <div class="form-group">

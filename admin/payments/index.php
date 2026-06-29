@@ -49,6 +49,33 @@ $vendor_stats = $pdo->prepare("SELECT SUM(p.amount_decided) as total_decided, SU
 $vendor_stats->execute($vendor_params);
 $vendor_row = $vendor_stats->fetch();
 
+// Profit stats
+$profit_where = ["o.is_deleted = 0", "o.is_draft = 0"];
+$profit_params = [];
+if ($search !== '') {
+    $profit_where[] = "(o.order_ref LIKE ? OR c.company_name LIKE ? OR v.company_name LIKE ?)";
+    $profit_params[] = "%$search%";
+    $profit_params[] = "%$search%";
+    $profit_params[] = "%$search%";
+}
+if ($date_from !== '') { $profit_where[] = "o.created_at >= ?"; $profit_params[] = $date_from . " 00:00:00"; }
+if ($date_to !== '') { $profit_where[] = "o.created_at <= ?"; $profit_params[] = $date_to . " 23:59:59"; }
+$profit_where_sql = implode(" AND ", $profit_where);
+
+$profit_stats_stmt = $pdo->prepare("
+    SELECT 
+        SUM(COALESCE(o.total_invoice_value, 0)) as total_business,
+        SUM(COALESCE(o.amount_paid_vendor, 0)) as total_vendor_paid,
+        SUM(COALESCE(o.gst_govt_fees, 0)) as total_gst_govt_fees,
+        SUM(COALESCE(o.total_invoice_value, 0) - COALESCE(o.amount_paid_vendor, 0) - COALESCE(o.gst_govt_fees, 0)) as net_profit
+    FROM orders o
+    JOIN clients c ON o.client_id = c.id
+    LEFT JOIN vendors v ON o.vendor_id = v.id
+    WHERE $profit_where_sql
+");
+$profit_stats_stmt->execute($profit_params);
+$profit_stats = $profit_stats_stmt->fetch();
+
 // Sorting for Dashboard
 $sort = isset($_GET['sort']) ? sanitize($_GET['sort']) : 'updated_at';
 $order = isset($_GET['order']) ? sanitize($_GET['order']) : 'DESC';
@@ -135,6 +162,30 @@ require_once '../../includes/header.php';
             <a href="index.php" class="btn btn-secondary" style="border-radius: 50px;">Reset</a>
         </div>
     </form>
+</div>
+
+<!-- Net Profit & Financial Summary -->
+<div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 20px; margin-bottom: 25px;">
+    <div class="widget-card" style="text-align: center; background: linear-gradient(135deg, #1e3a8a, #3b82f6); color: white; border: none; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);">
+        <h3 style="color: rgba(255,255,255,0.8); font-size: 11px; text-transform: uppercase; margin-top: 5px; margin-bottom: 10px; font-weight: 600; letter-spacing: 0.5px;">Total Business Value</h3>
+        <p style="font-size: 1.8em; margin: 0; font-weight: 800;">₹<?php echo number_format($profit_stats['total_business'] ?: 0, 2); ?></p>
+        <small style="color: rgba(255,255,255,0.6); font-size: 11px;">(Base Invoice Value)</small>
+    </div>
+    <div class="widget-card" style="text-align: center; background: linear-gradient(135deg, #4b5563, #6b7280); color: white; border: none; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);">
+        <h3 style="color: rgba(255,255,255,0.8); font-size: 11px; text-transform: uppercase; margin-top: 5px; margin-bottom: 10px; font-weight: 600; letter-spacing: 0.5px;">Total GST + Govt Fees</h3>
+        <p style="font-size: 1.8em; margin: 0; font-weight: 800;">₹<?php echo number_format($profit_stats['total_gst_govt_fees'] ?: 0, 2); ?></p>
+        <small style="color: rgba(255,255,255,0.6); font-size: 11px;">(Not included in profit)</small>
+    </div>
+    <div class="widget-card" style="text-align: center; background: linear-gradient(135deg, #dc2626, #f87171); color: white; border: none; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);">
+        <h3 style="color: rgba(255,255,255,0.8); font-size: 11px; text-transform: uppercase; margin-top: 5px; margin-bottom: 10px; font-weight: 600; letter-spacing: 0.5px;">Paid to Vendor</h3>
+        <p style="font-size: 1.8em; margin: 0; font-weight: 800;">₹<?php echo number_format($profit_stats['total_vendor_paid'] ?: 0, 2); ?></p>
+        <small style="color: rgba(255,255,255,0.6); font-size: 11px;">(Actual Vendor Expense)</small>
+    </div>
+    <div class="widget-card" style="text-align: center; background: linear-gradient(135deg, #059669, #34d399); color: white; border: none; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);">
+        <h3 style="color: rgba(255,255,255,0.9); font-size: 11px; text-transform: uppercase; margin-top: 5px; margin-bottom: 10px; font-weight: 700; letter-spacing: 0.5px;">Net Profit</h3>
+        <p style="font-size: 1.8em; margin: 0; font-weight: 800;">₹<?php echo number_format($profit_stats['net_profit'] ?: 0, 2); ?></p>
+        <small style="color: rgba(255,255,255,0.7); font-size: 11px;">(Business Value - Vendor Paid - GST - Govt Fees)</small>
+    </div>
 </div>
 
 <!-- Tabs Navigation -->

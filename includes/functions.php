@@ -250,6 +250,83 @@ function ensure_system_schema($pdo) {
             FOREIGN KEY (`sub_admin_id`) REFERENCES `sub_admins`(`id`) ON DELETE CASCADE
         )");
 
+        // Create scope_options table if not exists
+        $pdo->exec("CREATE TABLE IF NOT EXISTS `scope_options` (
+            `id` INT AUTO_INCREMENT PRIMARY KEY,
+            `scope_name` VARCHAR(100) NOT NULL UNIQUE
+        )");
+        if ($pdo->query("SELECT COUNT(*) FROM scope_options")->fetchColumn() == 0) {
+            $default_scopes = ['Patent Filing', 'FER Response', 'Hearing', 'Drafting', 'Prior Art Search', 'Consultation'];
+            $stmt = $pdo->prepare("INSERT INTO scope_options (scope_name) VALUES (?)");
+            foreach ($default_scopes as $s) $stmt->execute([$s]);
+        }
+
+        // Create fer_statuses table if not exists
+        $pdo->exec("CREATE TABLE IF NOT EXISTS `fer_statuses` (
+            `id` INT AUTO_INCREMENT PRIMARY KEY,
+            `status_name` VARCHAR(100) NOT NULL UNIQUE
+        )");
+        if ($pdo->query("SELECT COUNT(*) FROM fer_statuses")->fetchColumn() == 0) {
+            $default_fers = ['FER Received', 'FER Response Ready', 'FER Sent to Client', 'FER Sent to Vendor', 'FER Filed'];
+            $stmt = $pdo->prepare("INSERT INTO fer_statuses (status_name) VALUES (?)");
+            foreach ($default_fers as $s) $stmt->execute([$s]);
+        }
+
+        // Create hearing_statuses table if not exists
+        $pdo->exec("CREATE TABLE IF NOT EXISTS `hearing_statuses` (
+            `id` INT AUTO_INCREMENT PRIMARY KEY,
+            `status_name` VARCHAR(100) NOT NULL UNIQUE
+        )");
+        if ($pdo->query("SELECT COUNT(*) FROM hearing_statuses")->fetchColumn() == 0) {
+            $default_hearings = ['Hearing Notice Received', 'Hearing Scheduled', 'Hearing Sent to Client', 'Hearing Sent to Vendor', 'Hearing Completed'];
+            $stmt = $pdo->prepare("INSERT INTO hearing_statuses (status_name) VALUES (?)");
+            foreach ($default_hearings as $s) $stmt->execute([$s]);
+        }
+
+        // Create order_scopes table if not exists
+        $pdo->exec("CREATE TABLE IF NOT EXISTS `order_scopes` (
+            `order_id` INT NOT NULL,
+            `scope_id` INT NOT NULL,
+            PRIMARY KEY (`order_id`, `scope_id`),
+            FOREIGN KEY (`order_id`) REFERENCES `orders`(`id`) ON DELETE CASCADE
+        )");
+
+        // Create order_fers table if not exists
+        $pdo->exec("CREATE TABLE IF NOT EXISTS `order_fers` (
+            `id` INT AUTO_INCREMENT PRIMARY KEY,
+            `order_id` INT NOT NULL,
+            `receipt_date` DATE,
+            `response_ready_date` DATE,
+            `due_date` DATE,
+            `status_id` INT,
+            `invoice_number` VARCHAR(100),
+            `amount_received` DECIMAL(10,2) DEFAULT 0.00,
+            `gst_amount` DECIMAL(10,2) DEFAULT 0.00,
+            `payment_date` DATE,
+            `notes` TEXT,
+            `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            FOREIGN KEY (`order_id`) REFERENCES `orders`(`id`) ON DELETE CASCADE
+        )");
+
+        // Create order_hearings table if not exists
+        $pdo->exec("CREATE TABLE IF NOT EXISTS `order_hearings` (
+            `id` INT AUTO_INCREMENT PRIMARY KEY,
+            `order_id` INT NOT NULL,
+            `notice_received_date` DATE,
+            `hearing_date` DATE,
+            `response_ready_date` DATE,
+            `status_id` INT,
+            `invoice_number` VARCHAR(100),
+            `amount_received` DECIMAL(10,2) DEFAULT 0.00,
+            `gst_amount` DECIMAL(10,2) DEFAULT 0.00,
+            `payment_date` DATE,
+            `notes` TEXT,
+            `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            FOREIGN KEY (`order_id`) REFERENCES `orders`(`id`) ON DELETE CASCADE
+        )");
+
         $tables = [
             'users', 'clients', 'vendors',
             'client_emails', 'client_phones', 'client_contacts',
@@ -276,6 +353,19 @@ function ensure_system_schema($pdo) {
             if (!($stmt && $stmt->fetch())) {
                 $pdo->exec("ALTER TABLE `$table` ADD COLUMN `is_deleted` TINYINT(1) DEFAULT 0");
             }
+            
+            if ($table === 'client_emails' || $table === 'vendor_emails') {
+                $stmt = $pdo->query("SHOW COLUMNS FROM `$table` LIKE 'is_otp'");
+                if (!($stmt && $stmt->fetch())) {
+                    $pdo->exec("ALTER TABLE `$table` ADD COLUMN `is_otp` TINYINT(1) DEFAULT 0");
+                }
+            }
+        }
+
+        // Ensure users table has login_disabled column
+        $stmt = $pdo->query("SHOW COLUMNS FROM `users` LIKE 'login_disabled'");
+        if (!($stmt && $stmt->fetch())) {
+            $pdo->exec("ALTER TABLE `users` ADD COLUMN `login_disabled` TINYINT(1) DEFAULT 0");
         }
 
         // Ensure work types are seeded even if table already exists
@@ -309,7 +399,10 @@ function ensure_system_schema($pdo) {
             'diary_date' => "DATE AFTER application_number",
             'date_filing_po' => "DATE AFTER diary_date",
             'lawyer_ref_number' => "VARCHAR(100) AFTER date_filing_po",
-            'type_specific_data' => "JSON AFTER lawyer_ref_number"
+            'type_specific_data' => "JSON AFTER lawyer_ref_number",
+            'is_draft' => "TINYINT(1) DEFAULT 0",
+            'expedite_examination' => "TINYINT(1) DEFAULT 0",
+            'expedite_publication' => "TINYINT(1) DEFAULT 0"
         ];
         foreach ($columns_to_add as $col => $definition) {
             $stmt = $pdo->query("SHOW COLUMNS FROM orders LIKE '$col'");
@@ -332,12 +425,14 @@ function ensure_system_schema($pdo) {
                 'bank_ifsc_code'      => "VARCHAR(50)  DEFAULT NULL AFTER bank_account_number",
                 'bank_branch'         => "VARCHAR(255) DEFAULT NULL AFTER bank_ifsc_code",
                 'upi_id'        => "VARCHAR(255) DEFAULT NULL AFTER bank_branch",
+                'is_draft'      => "TINYINT(1) DEFAULT 0",
             ],
             'clients' => [
                 'friendly_name' => "VARCHAR(255) DEFAULT NULL AFTER company_name",
                 'postal_address' => "TEXT DEFAULT NULL AFTER company_address",
                 'pin_code'      => "VARCHAR(20)  DEFAULT NULL AFTER country",
                 'logo_path'     => "VARCHAR(255) DEFAULT NULL",
+                'is_draft'      => "TINYINT(1) DEFAULT 0",
             ],
             'orders' => [
                 'friendly_name'        => "VARCHAR(255) DEFAULT NULL AFTER order_ref",
@@ -959,19 +1054,204 @@ function render_phone_input_nested($name, $code_name, $current_value = '', $requ
 }
 
 /**
- * Mock function to send OTP email
+ * Build a beautifully styled HTML email template
  */
-function send_otp_email($email, $otp) {
-    $subject = 'Your OTP for ' . SITE_NAME;
-    $message = '<p>Your OTP is: <strong>' . sanitize((string) $otp) . '</strong></p>'
-        . '<p>This OTP is valid for 10 minutes.</p>';
+function build_email_html($title, $header_title, $content) {
+    return '
+    <!DOCTYPE html>
+    <html>
+    <head>
+        <meta charset="utf-8">
+        <title>' . htmlspecialchars($title) . '</title>
+        <style>
+            body {
+                font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+                background-color: #f4f6f9;
+                color: #333333;
+                margin: 0;
+                padding: 0;
+            }
+            .email-wrapper {
+                width: 100%;
+                background-color: #f4f6f9;
+                padding: 30px 0;
+            }
+            .email-container {
+                max-width: 600px;
+                margin: 0 auto;
+                background-color: #ffffff;
+                border-radius: 8px;
+                overflow: hidden;
+                box-shadow: 0 4px 10px rgba(0, 0, 0, 0.05);
+                border: 1px solid #e1e8ed;
+            }
+            .email-header {
+                background: linear-gradient(135deg, #1e3a8a, #3b82f6);
+                color: #ffffff;
+                padding: 30px 20px;
+                text-align: center;
+            }
+            .email-header h1 {
+                margin: 0;
+                font-size: 24px;
+                font-weight: 600;
+                letter-spacing: 0.5px;
+            }
+            .email-body {
+                padding: 30px 40px;
+                line-height: 1.6;
+                font-size: 16px;
+            }
+            .email-body p {
+                margin: 0 0 20px 0;
+            }
+            .otp-box {
+                background-color: #f0f7ff;
+                border: 1.5px dashed #3b82f6;
+                border-radius: 6px;
+                padding: 15px;
+                text-align: center;
+                margin: 25px 0;
+            }
+            .otp-code {
+                font-size: 32px;
+                font-weight: bold;
+                color: #1e3a8a;
+                letter-spacing: 4px;
+            }
+            .credentials-table {
+                width: 100%;
+                border-collapse: collapse;
+                margin: 25px 0;
+            }
+            .credentials-table th, .credentials-table td {
+                padding: 12px;
+                text-align: left;
+                border-bottom: 1px solid #e2e8f0;
+            }
+            .credentials-table th {
+                background-color: #f8fafc;
+                font-weight: 600;
+                color: #475569;
+                width: 30%;
+            }
+            .btn-action {
+                display: inline-block;
+                background: linear-gradient(135deg, #3b82f6, #1d4ed8);
+                color: #ffffff !important;
+                text-decoration: none;
+                padding: 12px 30px;
+                border-radius: 50px;
+                font-weight: 600;
+                margin: 20px 0;
+                text-align: center;
+                box-shadow: 0 4px 6px rgba(59, 130, 246, 0.2);
+            }
+            .email-footer {
+                background-color: #f8fafc;
+                padding: 20px;
+                text-align: center;
+                font-size: 12px;
+                color: #64748b;
+                border-top: 1px solid #e2e8f0;
+            }
+            .email-footer p {
+                margin: 5px 0;
+            }
+        </style>
+    </head>
+    <body>
+        <div class="email-wrapper">
+            <div class="email-container">
+                <div class="email-header">
+                    <h1>' . htmlspecialchars($header_title) . '</h1>
+                </div>
+                <div class="email-body">
+                    ' . $content . '
+                </div>
+                <div class="email-footer">
+                    <p>This is an automated system notification from ' . SITE_NAME . '.</p>
+                    <p>&copy; ' . date('Y') . ' Innoventory Solutions. All rights reserved.</p>
+                </div>
+            </div>
+        </div>
+    </body>
+    </html>
+    ';
+}
 
-    $sent = send_email($email, $subject, $message, true);
-    if (!$sent) {
-        // Keep a server-side trace for troubleshooting if SMTP fails.
-        error_log("OTP send failed for $email. OTP: $otp");
+/**
+ * Send welcome / onboarding email with credentials
+ */
+function send_welcome_email($to, $name, $username, $password, $role) {
+    $subject = "Welcome to Innoventory Solutions - Account Created";
+    $header_title = "Account Setup Complete";
+    $login_link = BASE_URL . '/index.php';
+    
+    $role_name = 'User';
+    if ($role === 'client') $role_name = 'Client';
+    elseif ($role === 'vendor') $role_name = 'Vendor';
+    elseif ($role === 'sub-admin') $role_name = 'Sub-Admin';
+
+    $content = '
+        <p>Hello ' . htmlspecialchars($name) . ',</p>
+        <p>Your ' . $role_name . ' account has been successfully created. You can now access the Innoventory Solutions Tech Portal using the credentials below:</p>
+        
+        <table class="credentials-table">
+            <tr>
+                <th>Username</th>
+                <td>' . htmlspecialchars($username) . '</td>
+            </tr>
+            <tr>
+                <th>Password</th>
+                <td>' . htmlspecialchars($password) . '</td>
+            </tr>
+        </table>
+
+        <div style="text-align: center;">
+            <a href="' . $login_link . '" class="btn-action" style="color: #ffffff;">Login to Tech Portal</a>
+        </div>
+
+        <p style="margin-top: 25px; font-size: 14px; color: #64748b;"><strong>IMPORTANT:</strong> For security reasons, you are required to change your password immediately upon your first login.</p>
+    ';
+
+    $message = build_email_html($subject, $header_title, $content);
+    return send_email($to, $subject, $message, true);
+}
+
+/**
+ * Send OTP email with custom purpose support
+ */
+function send_otp_email($email, $otp, $purpose = 'login') {
+    if ($purpose === 'reset') {
+        $subject = 'Password Reset Code - ' . SITE_NAME;
+        $header_title = 'Password Reset Request';
+        $content = '
+            <p>Hello,</p>
+            <p>We received a request to reset the password for your account. Please use the One-Time Password (OTP) below to proceed with resetting your password:</p>
+            <div class="otp-box">
+                <div class="otp-code">' . sanitize((string) $otp) . '</div>
+            </div>
+            <p>This code is highly sensitive and is valid for only <strong>10 minutes</strong>. If you did not initiate this request, you can safely ignore this email.</p>
+        ';
+    } else {
+        $subject = 'Secure Login Verification - ' . SITE_NAME;
+        $header_title = 'Security Verification';
+        $content = '
+            <p>Hello,</p>
+            <p>To verify your identity and complete your login, please use the secure One-Time Password (OTP) below:</p>
+            <div class="otp-box">
+                <div class="otp-code">' . sanitize((string) $otp) . '</div>
+            </div>
+            <p>For your security, this verification code is valid for only <strong>10 minutes</strong>. Please do not share this code with anyone.</p>
+        ';
     }
 
+    $message = build_email_html($subject, $header_title, $content);
+    $sent = send_email($email, $subject, $message, true);
+    if (!$sent) {
+        error_log("OTP send failed for $email. OTP: $otp, Purpose: $purpose");
+    }
     return $sent;
 }
 
@@ -1060,6 +1340,50 @@ function send_email($to, $subject, $message, $is_html = true) {
 }
 
 /**
+ * Resolve ALL emails intended for OTP for a given app user/role.
+ */
+function get_otp_emails_by_user($pdo, $user_id, $role) {
+    try {
+        if ($role === 'client') {
+            $stmt = $pdo->prepare("SELECT ce.email
+                FROM clients c
+                JOIN client_emails ce ON ce.client_id = c.id
+                WHERE c.user_id = ? AND c.is_deleted = 0 AND ce.is_deleted = 0 AND (ce.is_primary = 1 OR ce.is_otp = 1)
+                ORDER BY ce.is_primary DESC, ce.id ASC");
+            $stmt->execute([(int)$user_id]);
+            $rows = $stmt->fetchAll();
+            $emails = [];
+            foreach ($rows as $row) {
+                $emails[] = decode_email_value($row['email']);
+            }
+            return $emails;
+        }
+
+        if ($role === 'vendor') {
+            $stmt = $pdo->prepare("SELECT ve.email
+                FROM vendors v
+                JOIN vendor_emails ve ON ve.vendor_id = v.id
+                WHERE v.user_id = ? AND v.is_deleted = 0 AND ve.is_deleted = 0 AND (ve.is_primary = 1 OR ve.is_otp = 1)
+                ORDER BY ve.is_primary DESC, ve.id ASC");
+            $stmt->execute([(int)$user_id]);
+            $rows = $stmt->fetchAll();
+            $emails = [];
+            foreach ($rows as $row) {
+                $emails[] = decode_email_value($row['email']);
+            }
+            return $emails;
+        }
+
+        // For others, just get the primary one
+        $primary = get_primary_email_by_user($pdo, $user_id, $role);
+        return $primary ? [$primary] : [];
+    } catch (Exception $e) {
+        error_log("Error resolving OTP emails: " . $e->getMessage());
+        return [];
+    }
+}
+
+/**
  * Resolve the primary email for a given app user/role.
  */
 function get_primary_email_by_user($pdo, $user_id, $role) {
@@ -1111,6 +1435,82 @@ function get_primary_email_by_user($pdo, $user_id, $role) {
         error_log("Failed resolving primary email by user ($user_id, $role): " . $e->getMessage());
         return null;
     }
+}
+
+/**
+ * Check if email is already in use by any client, vendor, or sub-admin.
+ */
+function is_email_registered($pdo, $email, $exclude_role = null, $exclude_parent_id = null) {
+    $email = normalize_email_value($email);
+    if (empty($email)) return false;
+    $encrypted_email = encrypt_data($email);
+
+    // 1. Check client_emails
+    $sql = "SELECT id FROM client_emails WHERE (email = ? OR email = ?) AND is_deleted = 0";
+    $params = [$email, $encrypted_email];
+    if ($exclude_role === 'client' && $exclude_parent_id) {
+        $sql .= " AND client_id != ?";
+        $params[] = $exclude_parent_id;
+    }
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute($params);
+    if ($stmt->fetch()) return true;
+
+    // 2. Check vendor_emails
+    $sql = "SELECT id FROM vendor_emails WHERE (email = ? OR email = ?) AND is_deleted = 0";
+    $params = [$email, $encrypted_email];
+    if ($exclude_role === 'vendor' && $exclude_parent_id) {
+        $sql .= " AND vendor_id != ?";
+        $params[] = $exclude_parent_id;
+    }
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute($params);
+    if ($stmt->fetch()) return true;
+
+    // 3. Check sub_admins
+    $sql = "SELECT id FROM sub_admins WHERE email = ? AND is_deleted = 0";
+    $params = [$email];
+    if ($exclude_role === 'sub-admin' && $exclude_parent_id) {
+        $sql .= " AND id != ?";
+        $params[] = $exclude_parent_id;
+    }
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute($params);
+    if ($stmt->fetch()) return true;
+
+    return false;
+}
+
+/**
+ * Check if phone number is already in use by any client or vendor.
+ */
+function is_phone_registered($pdo, $phone, $exclude_role = null, $exclude_parent_id = null) {
+    if (empty($phone)) return false;
+    $encrypted_phone = encrypt_data($phone);
+
+    // 1. Check client_phones
+    $sql = "SELECT id FROM client_phones WHERE phone = ? AND is_deleted = 0";
+    $params = [$encrypted_phone];
+    if ($exclude_role === 'client' && $exclude_parent_id) {
+        $sql .= " AND client_id != ?";
+        $params[] = $exclude_parent_id;
+    }
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute($params);
+    if ($stmt->fetch()) return true;
+
+    // 2. Check vendor_phones
+    $sql = "SELECT id FROM vendor_phones WHERE phone = ? AND is_deleted = 0";
+    $params = [$encrypted_phone];
+    if ($exclude_role === 'vendor' && $exclude_parent_id) {
+        $sql .= " AND vendor_id != ?";
+        $params[] = $exclude_parent_id;
+    }
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute($params);
+    if ($stmt->fetch()) return true;
+
+    return false;
 }
 
 /**
@@ -1363,6 +1763,7 @@ function is_field_hidden($section, $field_name) {
  * Check if a field should be read-only for the current user
  */
 function is_field_readonly($section, $field_name) {
+    if (isset($_GET['mode']) && $_GET['mode'] === 'view') return true;
     if (!isset($_SESSION['role'])) return true;
     if ($_SESSION['role'] === 'admin') return false;
     $p = get_field_permission($_SESSION['role'], $section, $field_name);
@@ -1739,5 +2140,10 @@ function trigger_pending_reminders($pdo) {
     } catch (Throwable $e) {
         error_log("Failed to trigger reminders: " . $e->getMessage());
     }
+}
+
+// Auto-heal system schema when functions is loaded
+if (isset($pdo)) {
+    ensure_system_schema($pdo);
 }
 ?>

@@ -7,6 +7,7 @@ CREATE TABLE IF NOT EXISTS `users` (
     `role` ENUM('admin', 'client', 'vendor', 'sub-admin') NOT NULL DEFAULT 'client',
     `password_change_required` TINYINT(1) DEFAULT 0,
     `otp_secret` VARCHAR(255) DEFAULT NULL, -- Encrypted OTP secret if needed
+    `login_disabled` TINYINT(1) DEFAULT 0,
     `is_deleted` TINYINT(1) DEFAULT 0,
     `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP

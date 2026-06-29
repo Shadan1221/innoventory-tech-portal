@@ -23,3 +23,9 @@ uploads/
 
 # Scratch files
 scratch/
+
+# Local FTP scripts and diagnostics
+sync_to_ftp.ps1
+watch_and_upload.ps1
+admin/diagnostics.php
+admin/orders/test_render.php

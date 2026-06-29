@@ -4,8 +4,30 @@ require_admin();
 require_once '../../includes/db.php';
 require_once '../../includes/functions.php';
 
+ensure_system_schema($pdo);
 $success = '';
 $error = '';
+
+/**
+ * Generate the next order reference in format IS-Year-Month-0000
+ */
+function get_next_order_reference($pdo) {
+    $prefix = 'IS-' . date('Y') . '-' . date('m') . '-';
+    // Get the maximum matching reference
+    $stmt = $pdo->prepare("SELECT order_ref FROM orders WHERE order_ref LIKE ? ORDER BY id DESC LIMIT 1");
+    $stmt->execute([$prefix . '%']);
+    $last_ref = $stmt->fetchColumn();
+    
+    $next_num = 1;
+    if ($last_ref) {
+        $parts = explode('-', $last_ref);
+        $last_num = end($parts);
+        if (is_numeric($last_num)) {
+            $next_num = (int)$last_num + 1;
+        }
+    }
+    return $prefix . str_pad($next_num, 4, '0', STR_PAD_LEFT);
+}
 
 /**
  * Helper to handle multi-file uploads for orders
@@ -31,6 +53,7 @@ function handle_order_files($pdo, $order_id, $files_array, $file_type) {
 // Fetch Clients & Vendors with PoC names for combined dropdowns (PDF Requirement Slide 12-13)
 $clients = $pdo->query("SELECT c.id, c.company_name, cc.name AS poc_name FROM clients c LEFT JOIN client_contacts cc ON c.id = cc.client_id AND cc.is_deleted = 0 WHERE c.is_deleted = 0 GROUP BY c.id ORDER BY c.company_name ASC")->fetchAll();
 $vendors = $pdo->query("SELECT v.id, v.company_name, vc.name AS poc_name, vc.area_of_expertise FROM vendors v LEFT JOIN vendor_contacts vc ON v.id = vc.vendor_id AND vc.is_deleted = 0 WHERE v.is_deleted = 0 GROUP BY v.id ORDER BY v.company_name ASC")->fetchAll();
+$scope_options = $pdo->query("SELECT * FROM scope_options ORDER BY id ASC")->fetchAll();
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     try {
@@ -38,9 +61,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         $client_id = (int)$_POST['client_id'];
         $order_onboarding_date = $_POST['order_onboarding_date'];
-        $order_ref = sanitize($_POST['order_ref']);
+        $order_ref = !empty($_POST['order_ref']) ? sanitize($_POST['order_ref']) : get_next_order_reference($pdo);
         $work_type = $_POST['work_type'];
-        $status = $_POST['status'];
+
+        // Draft handling
+        $is_draft = isset($_POST['save_draft']) ? 1 : 0;
+        $status = $is_draft ? 'Draft' : $_POST['status'];
+
+        // Expedite checkboxes
+        $expedite_examination  = isset($_POST['expedite_examination'])  ? 1 : 0;
+        $expedite_publication  = isset($_POST['expedite_publication'])  ? 1 : 0;
 
         // Feedback items 1, 11, 10, 14: identifying + lifecycle + instruction fields
         $friendly_name = sanitize($_POST['friendly_name'] ?? '');
@@ -94,17 +124,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $pct_expiry_date = !empty($_POST['pct_expiry_date']) ? $_POST['pct_expiry_date'] : null;
         $pct_reminder_preference = ($pct_expiry_date !== null && !empty($_POST['pct_reminder_preference'])) ? $_POST['pct_reminder_preference'] : null;
 
-        $stmt = $pdo->prepare("INSERT INTO orders (client_id, order_ref, friendly_name, title, description, notes, instructions_client, instructions_is, instructions_vendor, date_of_filing, date_of_publish, is_granted, review_status, status, work_type, date_filed, country, order_onboarding_date, expected_completion_date, expected_payment_date, total_invoice_value, gst_govt_fees, friendly_image, vendor_id, vendor_onboarding_date, is_commission_eligible, amount_to_pay_vendor, amount_paid_vendor, vendor_payment_expected_date, vendor_expected_completion_date, date_of_completion, application_number, diary_date, date_filing_po, lawyer_ref_number, pct_expiry_date, pct_reminder_preference, type_specific_data) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURDATE(), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+        $stmt = $pdo->prepare("INSERT INTO orders (client_id, order_ref, friendly_name, title, description, notes, instructions_client, instructions_is, instructions_vendor, date_of_filing, date_of_publish, is_granted, review_status, status, work_type, date_filed, country, order_onboarding_date, expected_completion_date, expected_payment_date, total_invoice_value, gst_govt_fees, friendly_image, vendor_id, vendor_onboarding_date, is_commission_eligible, amount_to_pay_vendor, amount_paid_vendor, vendor_payment_expected_date, vendor_expected_completion_date, date_of_completion, application_number, diary_date, date_filing_po, lawyer_ref_number, pct_expiry_date, pct_reminder_preference, type_specific_data, is_draft, expedite_examination, expedite_publication) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURDATE(), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
         $stmt->execute([
             $client_id, $order_ref, $friendly_name, $title, $description, $notes, $instructions_client, $instructions_is, $instructions_vendor, $date_of_filing, $date_of_publish, $is_granted, $review_status,
             $status, $work_type, $country, $order_onboarding_date, $expected_completion_date, $expected_payment_date, $total_invoice_value, $gst_govt_fees, $friendly_image, $vendor_id, $vendor_onboarding_date, $is_commission_eligible,
-            $amount_to_pay_vendor, $amount_paid_vendor, $vendor_payment_expected_date, $vendor_expected_completion_date, $date_of_completion, $application_number, $diary_date, $date_filing_po, $lawyer_ref_number, $pct_expiry_date, $pct_reminder_preference, $type_specific_data
+            $amount_to_pay_vendor, $amount_paid_vendor, $vendor_payment_expected_date, $vendor_expected_completion_date, $date_of_completion, $application_number, $diary_date, $date_filing_po, $lawyer_ref_number, $pct_expiry_date, $pct_reminder_preference, $type_specific_data, $is_draft, $expedite_examination, $expedite_publication
         ]);
         $order_id = $pdo->lastInsertId();
 
         // Item 12: Applicants (multiple, with type) & Inventors (multiple, no type)
         save_order_applicants($pdo, $order_id, $_POST['applicants'] ?? []);
         save_order_inventors($pdo, $order_id, $_POST['inventors'] ?? []);
+
+        // Save Scopes
+        $selected_scopes = $_POST['scopes'] ?? [];
+        if (!empty($selected_scopes)) {
+            $stmt_scope = $pdo->prepare("INSERT INTO order_scopes (order_id, scope_id) VALUES (?, ?)");
+            foreach ($selected_scopes as $s_id) {
+                $stmt_scope->execute([$order_id, (int)$s_id]);
+            }
+        }
 
         // Item 17: Order amount must flow into pending receivable (client) & payable (vendor)
         sync_order_pending_payments($pdo, $order_id, $client_id, ($total_invoice_value + $gst_govt_fees), $expected_payment_date, $order_ref, $vendor_id, $amount_to_pay_vendor, $amount_paid_vendor, $vendor_payment_expected_date);
@@ -163,7 +202,7 @@ require_once '../../includes/header.php';
             <?php if (!is_field_hidden('orders', 'order_ref')): ?>
             <div class="form-group">
                 <label class="form-label">Order Reference Number * (Auto generated with IS-)</label>
-                <input type="text" name="order_ref" class="form-input" required value="<?php echo htmlspecialchars($_POST['order_ref'] ?? ('IS-' . date('Ymd') . '-' . strtoupper(substr(uniqid(), -4)))); ?>" <?php echo is_field_readonly('orders', 'order_ref') ? 'disabled' : ''; ?>>
+                <input type="text" name="order_ref" class="form-input" required value="<?php echo htmlspecialchars($_POST['order_ref'] ?? get_next_order_reference($pdo)); ?>" <?php echo is_field_readonly('orders', 'order_ref') ? 'disabled' : ''; ?>>
             </div>
             <?php endif; ?>
 
@@ -212,6 +251,18 @@ require_once '../../includes/header.php';
     </div>
 
     <div class="widget-card" style="margin-top: 20px;">
+        <h3>Scope</h3>
+        <div style="display: flex; gap: 20px; flex-wrap: wrap;">
+            <?php foreach ($scope_options as $scope): ?>
+                <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
+                    <input type="checkbox" name="scopes[]" value="<?php echo $scope['id']; ?>" <?php echo (isset($_POST['scopes']) && in_array($scope['id'], $_POST['scopes'])) ? 'checked' : ''; ?>>
+                    <?php echo htmlspecialchars($scope['scope_name']); ?>
+                </label>
+            <?php endforeach; ?>
+        </div>
+    </div>
+
+    <div class="widget-card" style="margin-top: 20px;">
         <h3>Section 2: Work Details</h3>
         <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px;">
             <?php if (!is_field_hidden('orders', 'work_type')): ?>
@@ -239,36 +290,36 @@ require_once '../../includes/header.php';
 
             <?php if (!is_field_hidden('orders', 'status_date')): ?>
             <div class="form-group">
-                <label class="form-label">Date of Change of Status *</label>
-                <input type="date" name="status_date" class="form-input" required value="<?php echo htmlspecialchars($_POST['status_date'] ?? date('Y-m-d')); ?>" <?php echo is_field_readonly('orders', 'status_date') ? 'disabled' : ''; ?>>
+                <label class="form-label">Date of Change of Status</label>
+                <input type="date" name="status_date" class="form-input" value="<?php echo htmlspecialchars($_POST['status_date'] ?? date('Y-m-d')); ?>" <?php echo is_field_readonly('orders', 'status_date') ? 'disabled' : ''; ?>>
             </div>
             <?php endif; ?>
 
             <?php if (!is_field_hidden('orders', 'status_comment')): ?>
             <div class="form-group">
-                <label class="form-label">Status Comment *</label>
-                <textarea name="status_comment" class="form-input" required rows="1" <?php echo is_field_readonly('orders', 'status_comment') ? 'disabled' : ''; ?>><?php echo htmlspecialchars($_POST['status_comment'] ?? ''); ?></textarea>
+                <label class="form-label">Status Comment</label>
+                <textarea name="status_comment" class="form-input" rows="1" <?php echo is_field_readonly('orders', 'status_comment') ? 'disabled' : ''; ?>><?php echo htmlspecialchars($_POST['status_comment'] ?? ''); ?></textarea>
             </div>
             <?php endif; ?>
 
             <?php if (!is_field_hidden('orders', 'expected_completion_date')): ?>
             <div class="form-group">
-                <label class="form-label">Expected Completion Date (Customer) *</label>
-                <input type="date" name="expected_completion_date" class="form-input" required value="<?php echo htmlspecialchars($_POST['expected_completion_date'] ?? ''); ?>" <?php echo is_field_readonly('orders', 'expected_completion_date') ? 'disabled' : ''; ?>>
+                <label class="form-label">Expected Completion Date (Customer)</label>
+                <input type="date" name="expected_completion_date" class="form-input" value="<?php echo htmlspecialchars($_POST['expected_completion_date'] ?? ''); ?>" <?php echo is_field_readonly('orders', 'expected_completion_date') ? 'disabled' : ''; ?>>
             </div>
             <?php endif; ?>
 
             <?php if (!is_field_hidden('orders', 'expected_payment_date')): ?>
             <div class="form-group">
-                <label class="form-label">Expected Payment Date *</label>
-                <input type="date" name="expected_payment_date" class="form-input" required value="<?php echo htmlspecialchars($_POST['expected_payment_date'] ?? ''); ?>" <?php echo is_field_readonly('orders', 'expected_payment_date') ? 'disabled' : ''; ?>>
+                <label class="form-label">Expected Payment Date</label>
+                <input type="date" name="expected_payment_date" class="form-input" value="<?php echo htmlspecialchars($_POST['expected_payment_date'] ?? ''); ?>" <?php echo is_field_readonly('orders', 'expected_payment_date') ? 'disabled' : ''; ?>>
             </div>
             <?php endif; ?>
 
             <?php if (!is_field_hidden('orders', 'total_invoice_value')): ?>
             <div class="form-group">
-                <label class="form-label">Total Invoice Value *</label>
-                <input type="number" step="0.01" name="total_invoice_value" class="form-input" required value="<?php echo htmlspecialchars($_POST['total_invoice_value'] ?? ''); ?>" <?php echo is_field_readonly('orders', 'total_invoice_value') ? 'disabled' : ''; ?>>
+                <label class="form-label">Total Invoice Value</label>
+                <input type="number" step="0.01" name="total_invoice_value" class="form-input" value="<?php echo htmlspecialchars($_POST['total_invoice_value'] ?? ''); ?>" <?php echo is_field_readonly('orders', 'total_invoice_value') ? 'disabled' : ''; ?>>
             </div>
             <?php endif; ?>
 
@@ -322,48 +373,62 @@ require_once '../../includes/header.php';
     <div class="widget-card" style="margin-top: 20px;">
         <h3>Instructions</h3>
         <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px;">
+            <?php if (!is_field_hidden('orders', 'instructions_client')): ?>
             <div class="form-group">
                 <label class="form-label">Instructions from Client</label>
-                <textarea name="instructions_client" class="form-input" rows="3"><?php echo htmlspecialchars($_POST['instructions_client'] ?? ''); ?></textarea>
+                <textarea name="instructions_client" class="form-input" rows="3" <?php echo is_field_readonly('orders', 'instructions_client') ? 'disabled' : ''; ?>><?php echo htmlspecialchars($_POST['instructions_client'] ?? ''); ?></textarea>
             </div>
+            <?php endif; ?>
+            <?php if (!is_field_hidden('orders', 'instructions_is')): ?>
             <div class="form-group">
                 <label class="form-label">Instructions from IS (Internal)</label>
-                <textarea name="instructions_is" class="form-input" rows="3"><?php echo htmlspecialchars($_POST['instructions_is'] ?? ''); ?></textarea>
+                <textarea name="instructions_is" class="form-input" rows="3" <?php echo is_field_readonly('orders', 'instructions_is') ? 'disabled' : ''; ?>><?php echo htmlspecialchars($_POST['instructions_is'] ?? ''); ?></textarea>
             </div>
+            <?php endif; ?>
+            <?php if (!is_field_hidden('orders', 'instructions_vendor')): ?>
             <div class="form-group">
                 <label class="form-label">Instructions from Vendor</label>
-                <textarea name="instructions_vendor" class="form-input" rows="3"><?php echo htmlspecialchars($_POST['instructions_vendor'] ?? ''); ?></textarea>
+                <textarea name="instructions_vendor" class="form-input" rows="3" <?php echo is_field_readonly('orders', 'instructions_vendor') ? 'disabled' : ''; ?>><?php echo htmlspecialchars($_POST['instructions_vendor'] ?? ''); ?></textarea>
             </div>
+            <?php endif; ?>
         </div>
     </div>
 
     <div class="widget-card" style="margin-top: 20px;">
         <h3>Lifecycle &amp; Status Tracking</h3>
         <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px;">
+            <?php if (!is_field_hidden('orders', 'date_of_filing')): ?>
             <div class="form-group">
                 <label class="form-label">Date of Filing</label>
-                <input type="date" name="date_of_filing" class="form-input" value="<?php echo htmlspecialchars($_POST['date_of_filing'] ?? ''); ?>">
+                <input type="date" name="date_of_filing" class="form-input" value="<?php echo htmlspecialchars($_POST['date_of_filing'] ?? ''); ?>" <?php echo is_field_readonly('orders', 'date_of_filing') ? 'disabled' : ''; ?>>
             </div>
+            <?php endif; ?>
+            <?php if (!is_field_hidden('orders', 'date_of_publish')): ?>
             <div class="form-group">
                 <label class="form-label">Date of Publish</label>
-                <input type="date" name="date_of_publish" class="form-input" value="<?php echo htmlspecialchars($_POST['date_of_publish'] ?? ''); ?>">
+                <input type="date" name="date_of_publish" class="form-input" value="<?php echo htmlspecialchars($_POST['date_of_publish'] ?? ''); ?>" <?php echo is_field_readonly('orders', 'date_of_publish') ? 'disabled' : ''; ?>>
             </div>
+            <?php endif; ?>
+            <?php if (!is_field_hidden('orders', 'is_granted')): ?>
             <div class="form-group">
                 <label class="form-label">Is Granted?</label>
-                <select name="is_granted" class="form-input">
+                <select name="is_granted" class="form-input" <?php echo is_field_readonly('orders', 'is_granted') ? 'disabled' : ''; ?>>
                     <?php foreach (['Pending','Yes','No'] as $g): ?>
                         <option value="<?php echo $g; ?>" <?php echo ($_POST['is_granted'] ?? 'Pending') === $g ? 'selected' : ''; ?>><?php echo $g; ?></option>
                     <?php endforeach; ?>
                 </select>
             </div>
+            <?php endif; ?>
+            <?php if (!is_field_hidden('orders', 'review_status')): ?>
             <div class="form-group">
                 <label class="form-label">Review Status</label>
-                <select name="review_status" class="form-input">
+                <select name="review_status" class="form-input" <?php echo is_field_readonly('orders', 'review_status') ? 'disabled' : ''; ?>>
                     <?php foreach (['Not Started','Under Review','Completed'] as $r): ?>
                         <option value="<?php echo $r; ?>" <?php echo ($_POST['review_status'] ?? 'Not Started') === $r ? 'selected' : ''; ?>><?php echo $r; ?></option>
                     <?php endforeach; ?>
                 </select>
             </div>
+            <?php endif; ?>
         </div>
     </div>
 
@@ -371,18 +436,22 @@ require_once '../../includes/header.php';
     <div class="widget-card" style="margin-top: 20px;">
         <h3>PCT Information &amp; Reminders</h3>
         <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px;">
+            <?php if (!is_field_hidden('orders', 'pct_expiry_date')): ?>
             <div class="form-group">
                 <label class="form-label">PCT Expiry Date</label>
-                <input type="date" name="pct_expiry_date" id="pct_expiry_date" class="form-input" value="<?php echo htmlspecialchars($_POST['pct_expiry_date'] ?? ''); ?>">
+                <input type="date" name="pct_expiry_date" id="pct_expiry_date" class="form-input" value="<?php echo htmlspecialchars($_POST['pct_expiry_date'] ?? ''); ?>" <?php echo is_field_readonly('orders', 'pct_expiry_date') ? 'disabled' : ''; ?>>
             </div>
+            <?php endif; ?>
+            <?php if (!is_field_hidden('orders', 'pct_reminder_preference')): ?>
             <div class="form-group">
                 <label class="form-label">Reminder Preference</label>
-                <select name="pct_reminder_preference" id="pct_reminder_preference" class="form-input">
+                <select name="pct_reminder_preference" id="pct_reminder_preference" class="form-input" <?php echo is_field_readonly('orders', 'pct_reminder_preference') ? 'disabled' : ''; ?>>
                     <option value="">No reminders</option>
                     <option value="Email reminders to admin" <?php echo ($_POST['pct_reminder_preference'] ?? '') === 'Email reminders to admin' ? 'selected' : ''; ?>>Email reminders to admin</option>
                     <option value="Email reminders to client" <?php echo ($_POST['pct_reminder_preference'] ?? '') === 'Email reminders to client' ? 'selected' : ''; ?>>Email reminders to client</option>
                 </select>
             </div>
+            <?php endif; ?>
         </div>
     </div>
 
@@ -391,14 +460,18 @@ require_once '../../includes/header.php';
     <div class="widget-card" style="margin-top: 20px;">
         <h3>Additional Documents</h3>
         <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px;">
+            <?php if (!is_field_hidden('orders', 'signed_form1')): ?>
             <div class="form-group">
                 <label class="form-label">Signed Form 1</label>
-                <input type="file" name="signed_form1[]" class="form-input" multiple>
+                <input type="file" name="signed_form1[]" class="form-input" multiple <?php echo is_field_readonly('orders', 'signed_form1') ? 'disabled' : ''; ?>>
             </div>
+            <?php endif; ?>
+            <?php if (!is_field_hidden('orders', 'poa')): ?>
             <div class="form-group">
                 <label class="form-label">POA (Power of Attorney)</label>
-                <input type="file" name="poa[]" class="form-input" multiple>
+                <input type="file" name="poa[]" class="form-input" multiple <?php echo is_field_readonly('orders', 'poa') ? 'disabled' : ''; ?>>
             </div>
+            <?php endif; ?>
         </div>
     </div>
 
@@ -526,8 +599,26 @@ require_once '../../includes/header.php';
         </div>
     </div>
 
-    <div style="margin-top: 30px;">
-        <button type="submit" class="btn btn-primary" style="padding: 15px 50px;">Create Order</button>
+    <!-- Expedite Options -->
+    <div class="widget-card" style="margin-top: 20px;">
+        <h3>Expedite Options</h3>
+        <div style="display: flex; gap: 30px; flex-wrap: wrap;">
+            <label style="display: flex; align-items: center; gap: 10px; cursor: pointer; font-size: 15px; font-weight: 500;">
+                <input type="checkbox" name="expedite_examination" value="1" id="expedite_examination" <?php echo isset($_POST['expedite_examination']) ? 'checked' : ''; ?> style="width:18px;height:18px;">
+                Expedite Examination
+            </label>
+            <label id="expedite_publication_row" style="display: none; align-items: center; gap: 10px; cursor: pointer; font-size: 15px; font-weight: 500;">
+                <input type="checkbox" name="expedite_publication" value="1" id="expedite_publication" <?php echo isset($_POST['expedite_publication']) ? 'checked' : ''; ?> style="width:18px;height:18px;">
+                Expedite Publication
+            </label>
+        </div>
+    </div>
+
+    <div style="margin-top: 30px; display: flex; gap: 15px; align-items: center;">
+        <button type="submit" name="save_order" class="btn btn-primary" style="padding: 15px 50px;">Create Order</button>
+        <button type="submit" name="save_draft" class="btn btn-secondary" style="padding: 15px 30px; border: 2px dashed var(--border-color); background: none; color: var(--text-color);" onclick="document.getElementById('orderForm').querySelectorAll('[required]').forEach(el => el.removeAttribute('required'));">
+            Save as Draft
+        </button>
     </div>
 </form>
 
@@ -667,16 +758,13 @@ workTypeSelect.addEventListener('change', function() {
         typeDataContainer.style.display = 'block';
         typeTitle.innerText = template.title;
         typeFields.innerHTML = template.fields;
-        
-        // Update general status options based on type if needed
-        const statusSelect = document.getElementById('status');
-        if (this.value === 'Patents' || this.value === 'Trademarks' || this.value === 'Copyrights' || this.value === 'Designs') {
-             // We can optionally sync with completion status but usually status is general order status
-        }
     } else {
         typeDataContainer.style.display = 'none';
         typeFields.innerHTML = '';
     }
+    // Show Expedite Publication only for Patents
+    const pubRow = document.getElementById('expedite_publication_row');
+    if (pubRow) pubRow.style.display = this.value === 'Patents' ? 'flex' : 'none';
 });
 </script>
 

@@ -22,32 +22,44 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $user = $stmt->fetch();
 
         if ($user && password_verify($password, $user['password_hash'])) {
-            $selected_role = $_POST['role_preference'];
-            
-            // SECURITY: Strict Role Validation
-            if ($user['role'] !== $selected_role) {
-                $error = "Access Denied: Your account does not have " . ucfirst($selected_role) . " privileges.";
+            if (isset($user['login_disabled']) && (int)$user['login_disabled'] === 1) {
+                $error = "Your account has been disabled, Please contact admin@innoventorysolutions.com, and get your account enabled";
             } else {
+                $selected_role = $_POST['role_preference'];
+                
+                // SECURITY: Strict Role Validation
+                if ($user['role'] !== $selected_role) {
+                    $error = "Access Denied: Your account does not have " . ucfirst($selected_role) . " privileges.";
+                } else {
                 // SECURITY: OTP Mandatory for Every Login
                 $_SESSION['pending_user'] = $user;
                 $otp = generate_otp();
                 $_SESSION['otp'] = $otp;
                 $_SESSION['otp_expiry'] = time() + 600; // 10 mins
 
-                // OTP should always go to the contact email captured during onboarding.
-                $target_email = get_primary_email_by_user($pdo, (int)$user['id'], (string)$user['role']);
-                if (!$target_email || !filter_var($target_email, FILTER_VALIDATE_EMAIL)) {
+                // OTP should always go to the contact emails configured for it.
+                $target_emails = get_otp_emails_by_user($pdo, (int)$user['id'], (string)$user['role']);
+                $valid_emails = array_filter($target_emails, function($email) {
+                    return filter_var($email, FILTER_VALIDATE_EMAIL);
+                });
+                
+                if (empty($valid_emails)) {
                     $error = 'No valid contact email found for OTP delivery. Please contact admin.';
                     unset($_SESSION['pending_user'], $_SESSION['otp'], $_SESSION['otp_expiry']);
                 } else {
-                    $sent = send_otp_email($target_email, $otp);
-                    $_SESSION['otp_sent_error'] = !$sent;
+                    $all_sent = true;
+                    foreach ($valid_emails as $target_email) {
+                        $sent = send_otp_email($target_email, $otp);
+                        if (!$sent) $all_sent = false;
+                    }
+                    $_SESSION['otp_sent_error'] = !$all_sent;
                     $show_otp = true;
                 }
             }
-        } else {
-            $error = 'Invalid username or password.';
         }
+    } else {
+        $error = 'Invalid username or password.';
+    }
     } elseif (isset($_POST['verify_otp'])) {
         $entered_otp = sanitize($_POST['otp']);
         if (isset($_SESSION['otp']) && $entered_otp === $_SESSION['otp'] && time() <= $_SESSION['otp_expiry']) {
@@ -55,10 +67,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $_SESSION['user_id'] = $user['id'];
             $_SESSION['username'] = $user['username'];
             $_SESSION['role'] = $user['role'];
+            $_SESSION['password_change_required'] = (int)$user['password_change_required'];
             
             unset($_SESSION['pending_user']);
             unset($_SESSION['otp']);
             unset($_SESSION['otp_expiry']);
+
+            if ($_SESSION['password_change_required'] === 1) {
+                redirect('change_password.php');
+            }
 
             if ($user['role'] === 'admin' || $user['role'] === 'sub-admin') redirect('admin/dashboard.php');
             if ($user['role'] === 'vendor') redirect('vendor/dashboard.php');
@@ -94,6 +111,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         </div>
         
         <h1 class="login-title">Sign in</h1>
+
+        <?php 
+        $flash = get_flash();
+        if ($flash): ?>
+            <div class="<?php echo $flash['type'] === 'success' ? 'text-success' : 'text-danger'; ?>" style="margin-bottom: 20px; text-align: center; font-size: 14px; background: <?php echo $flash['type'] === 'success' ? 'rgba(16, 185, 129, 0.1)' : 'rgba(239, 68, 68, 0.1)'; ?>; padding: 10px; border-radius: 6px; border: 1px solid <?php echo $flash['type'] === 'success' ? 'rgba(16, 185, 129, 0.2)' : 'rgba(239, 68, 68, 0.2)'; ?>; color: <?php echo $flash['type'] === 'success' ? '#10b981' : '#ef4444'; ?>;"><?php echo $flash['message']; ?></div>
+        <?php endif; ?>
         
         <?php if ($error): ?>
             <div class="text-danger" style="margin-bottom: 20px; text-align: center;"><?php echo $error; ?></div>
@@ -144,9 +167,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     <input type="password" name="password" id="password-input" class="form-input" placeholder="••••••••" required>
                 </div>
 
-                <div class="show-password-container">
-                    <input type="checkbox" id="show-password">
-                    <label for="show-password">Show Password</label>
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
+                    <div class="show-password-container" style="margin-bottom: 0;">
+                        <input type="checkbox" id="show-password">
+                        <label for="show-password" style="user-select: none;">Show Password</label>
+                    </div>
+                    <a href="forgot_password.php" style="color: var(--primary-color); text-decoration: none; font-size: 14px; font-weight: 500;">Forgot Password?</a>
                 </div>
 
                 <button type="submit" name="login" class="btn btn-primary" style="width: 100%;">Sign in</button>
@@ -213,7 +239,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if (role === 'admin' || role === 'sub-admin') {
                     usernameLabel.textContent = 'Admin Username';
                 } else if (role === 'vendor') {
-                    usernameLabel.textContent = 'Vendor ID / Username';
+                    usernameLabel.textContent = 'Primary Email ID';
                 } else {
                     usernameLabel.textContent = 'Username / Email';
                 }

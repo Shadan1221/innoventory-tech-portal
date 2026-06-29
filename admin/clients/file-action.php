@@ -138,5 +138,9 @@ switch ($action) {
         break;
 }
 
-redirect('admin/clients/view.php?id=' . $client_id);
+$redirect_url = 'admin/clients/view.php?id=' . $client_id;
+if (!empty($_SERVER['HTTP_REFERER'])) {
+    $redirect_url = $_SERVER['HTTP_REFERER'];
+}
+redirect($redirect_url);
 ?>

@@ -18,9 +18,9 @@ $error = '';
  */
 function check_uniqueness_subadmin_edit($pdo, $email, $username, $exclude_subadmin_id, $exclude_user_id) {
     if (!empty($email)) {
-        $stmt = $pdo->prepare("SELECT id FROM sub_admins WHERE email = ? AND id != ? AND is_deleted = 0");
-        $stmt->execute([$email, $exclude_subadmin_id]);
-        if ($stmt->fetch()) return "Email '$email' is already registered to another sub-admin.";
+        if (is_email_registered($pdo, $email, 'sub-admin', $exclude_subadmin_id)) {
+            return "Email '$email' is already registered in the system.";
+        }
     }
     if (!empty($username)) {
         $stmt = $pdo->prepare("SELECT id FROM users WHERE username = ? AND id != ?");

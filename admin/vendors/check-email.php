@@ -6,7 +6,8 @@ require_once '../../includes/functions.php';
 header('Content-Type: application/json');
 
 $email = normalize_email_value($_GET['email'] ?? '');
-$type = $_GET['type'] ?? 'client'; // vendor or client
+$type = $_GET['type'] ?? 'vendor'; // vendor or client
+$exclude_id = isset($_GET['exclude_parent_id']) ? (int)$_GET['exclude_parent_id'] : null;
 
 if (empty($email)) {
     echo json_encode(['exists' => false]);
@@ -15,11 +16,6 @@ if (empty($email)) {
 
 ensure_system_schema($pdo);
 
-$table = ($type === 'vendor') ? 'vendor_emails' : 'client_emails';
-
-$encrypted_email = encrypt_data($email);
-$stmt = $pdo->prepare("SELECT email FROM $table WHERE email = ? OR email = ?");
-$stmt->execute([$email, $encrypted_email]);
-$exists = (bool)$stmt->fetch();
+$exists = is_email_registered($pdo, $email, $type, $exclude_id);
 
 echo json_encode(['exists' => $exists]);

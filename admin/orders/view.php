@@ -4,6 +4,7 @@ require_admin();
 require_once '../../includes/db.php';
 require_once '../../includes/functions.php';
 
+ensure_system_schema($pdo);
 $id = isset($_GET['id']) ? (int)$_GET['id'] : 0;
 if ($id <= 0) redirect('admin/orders/list.php');
 
@@ -47,11 +48,97 @@ $stmt = $pdo->prepare("SELECT * FROM order_inventors WHERE order_id = ? AND is_d
 $stmt->execute([$id]);
 $inventors = $stmt->fetchAll();
 
+// Handle POST actions for FERs and Hearings
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
+    try {
+        if ($_POST['action'] === 'add_fer') {
+            $stmt = $pdo->prepare("INSERT INTO order_fers (order_id, receipt_date, response_ready_date, due_date, status_id, invoice_number, amount_received, gst_amount, payment_date, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+            $stmt->execute([
+                $id,
+                $_POST['receipt_date'] ?: null,
+                $_POST['response_ready_date'] ?: null,
+                $_POST['due_date'] ?: null,
+                $_POST['status_id'] ?: null,
+                $_POST['invoice_number'] ?: null,
+                $_POST['amount_received'] ?: 0,
+                $_POST['gst_amount'] ?: 0,
+                $_POST['payment_date'] ?: null,
+                $_POST['notes'] ?: null
+            ]);
+            set_flash('success', 'FER added successfully.');
+            redirect('admin/orders/view.php?id=' . $id);
+        } elseif ($_POST['action'] === 'delete_fer') {
+            $fer_id = (int)$_POST['fer_id'];
+            $pdo->prepare("DELETE FROM order_fers WHERE id = ? AND order_id = ?")->execute([$fer_id, $id]);
+            set_flash('success', 'FER deleted successfully.');
+            redirect('admin/orders/view.php?id=' . $id);
+        } elseif ($_POST['action'] === 'add_hearing') {
+            $stmt = $pdo->prepare("INSERT INTO order_hearings (order_id, notice_received_date, hearing_date, response_ready_date, status_id, invoice_number, amount_received, gst_amount, payment_date, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+            $stmt->execute([
+                $id,
+                $_POST['notice_received_date'] ?: null,
+                $_POST['hearing_date'] ?: null,
+                $_POST['response_ready_date'] ?: null,
+                $_POST['status_id'] ?: null,
+                $_POST['invoice_number'] ?: null,
+                $_POST['amount_received'] ?: 0,
+                $_POST['gst_amount'] ?: 0,
+                $_POST['payment_date'] ?: null,
+                $_POST['notes'] ?: null
+            ]);
+            set_flash('success', 'Hearing added successfully.');
+            redirect('admin/orders/view.php?id=' . $id);
+        } elseif ($_POST['action'] === 'delete_hearing') {
+            $hearing_id = (int)$_POST['hearing_id'];
+            $pdo->prepare("DELETE FROM order_hearings WHERE id = ? AND order_id = ?")->execute([$hearing_id, $id]);
+            set_flash('success', 'Hearing deleted successfully.');
+            redirect('admin/orders/view.php?id=' . $id);
+        }
+    } catch (Exception $e) {
+        set_flash('error', 'Error: ' . $e->getMessage());
+        redirect('admin/orders/view.php?id=' . $id);
+    }
+}
+
+// Fetch FERs
+$stmt = $pdo->prepare("SELECT f.*, s.status_name FROM order_fers f LEFT JOIN fer_statuses s ON f.status_id = s.id WHERE f.order_id = ? ORDER BY f.created_at ASC");
+$stmt->execute([$id]);
+$fers = $stmt->fetchAll();
+
+// Fetch Hearings
+$stmt = $pdo->prepare("SELECT h.*, s.status_name FROM order_hearings h LEFT JOIN hearing_statuses s ON h.status_id = s.id WHERE h.order_id = ? ORDER BY h.created_at ASC");
+$stmt->execute([$id]);
+$hearings = $stmt->fetchAll();
+
+// Fetch Options for forms
+$fer_statuses = $pdo->query("SELECT * FROM fer_statuses ORDER BY id ASC")->fetchAll();
+$hearing_statuses = $pdo->query("SELECT * FROM hearing_statuses ORDER BY id ASC")->fetchAll();
+
+// Fetch Scopes
+$stmt_scope = $pdo->prepare("SELECT s.scope_name FROM order_scopes os JOIN scope_options s ON os.scope_id = s.id WHERE os.order_id = ?");
+$stmt_scope->execute([$id]);
+$order_scopes = $stmt_scope->fetchAll(PDO::FETCH_COLUMN);
+
 require_once '../../includes/header.php';
 ?>
 
 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
-    <h1>Order Detail: <?php echo htmlspecialchars($order['friendly_name'] ?: $order['order_ref']); ?><?php echo $order['title'] ? ' — ' . htmlspecialchars($order['title']) : ''; ?></h1>
+    <?php
+    $display_title = '';
+    if (!is_field_hidden('orders', 'order_ref')) {
+        $display_title .= htmlspecialchars($order['order_ref']);
+    }
+    if (!is_field_hidden('orders', 'friendly_name') && $order['friendly_name']) {
+        $display_title = htmlspecialchars($order['friendly_name']);
+    }
+    if (!is_field_hidden('orders', 'title') && $order['title']) {
+        $display_title .= ($display_title ? ' — ' : '') . htmlspecialchars($order['title']);
+    }
+    if (!$display_title) {
+        $display_title = 'Order Details';
+    }
+    ?>
+    <h1>Order Detail: <?php echo $display_title; ?></h1>
     <div style="display: flex; gap: 10px;">
         <a href="edit.php?id=<?php echo $id; ?>" class="btn btn-primary">Edit Order</a>
         <a href="list.php" class="btn btn-secondary" style="border: 1px solid var(--border-color); text-decoration: none; color: var(--text-color);">Back to List</a>
@@ -68,11 +155,11 @@ require_once '../../includes/header.php';
                 <p><strong>Order Ref:</strong><br><?php echo $order['order_ref']; ?></p>
                 <?php endif; ?>
 
-                <?php if ($order['friendly_name']): ?>
+                <?php if (!is_field_hidden('orders', 'friendly_name') && $order['friendly_name']): ?>
                 <p><strong>Friendly Name:</strong><br><?php echo htmlspecialchars($order['friendly_name']); ?></p>
                 <?php endif; ?>
 
-                <?php if ($order['title']): ?>
+                <?php if (!is_field_hidden('orders', 'title') && $order['title']): ?>
                 <p><strong>Title:</strong><br><?php echo htmlspecialchars($order['title']); ?></p>
                 <?php endif; ?>
 
@@ -105,7 +192,18 @@ require_once '../../includes/header.php';
                 <p><strong>Country:</strong><br><?php echo $order['country']; ?></p>
                 <?php endif; ?>
             </div>
-            
+
+            <?php if (!empty($order_scopes)): ?>
+            <div style="margin-top:15px; border-top: 1px solid var(--border-color); padding-top:10px;">
+                <p><strong>Scope:</strong></p>
+                <div style="display: flex; flex-wrap: wrap; gap: 8px;">
+                    <?php foreach ($order_scopes as $scope): ?>
+                        <span style="background: #e2e8f0; color: #475569; padding: 4px 10px; border-radius: 12px; font-size: 13px; font-weight: 500; border: 1px solid #cbd5e1;"><?php echo htmlspecialchars($scope); ?></span>
+                    <?php endforeach; ?>
+                </div>
+            </div>
+            <?php endif; ?>
+
             <div style="margin-top:15px; border-top: 1px solid var(--border-color); padding-top:10px;">
                 <?php if (!is_field_hidden('orders', 'order_documents')): ?>
                 <p><strong>Order Documents:</strong></p>
@@ -130,7 +228,7 @@ require_once '../../includes/header.php';
         <!-- Section 2: Work & Specific Info -->
         <div class="widget-card" style="margin-top: 20px;">
             <div style="display: flex; justify-content: space-between; align-items: center;">
-                <h3><i class="fas fa-tasks"></i> Section 2: Work Details (<?php echo $order['work_type']; ?>)</h3>
+                <h3><i class="fas fa-tasks"></i> Section 2: Work Details <?php echo !is_field_hidden('orders', 'work_type') ? '(' . htmlspecialchars($order['work_type']) . ')' : ''; ?></h3>
             </div>
             <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px;">
                 <div style="background: var(--card-bg); padding: 10px; border-radius: 8px;">
@@ -234,29 +332,63 @@ require_once '../../includes/header.php';
         </div>
 
         <!-- Description, Notes & Instructions -->
-        <?php if ($order['description'] || $order['notes'] || $order['instructions_client'] || $order['instructions_is'] || $order['instructions_vendor']): ?>
+        <?php 
+        $show_desc = !is_field_hidden('orders', 'description') && $order['description'];
+        $show_notes = !is_field_hidden('orders', 'notes') && $order['notes'];
+        $show_inst_client = !is_field_hidden('orders', 'instructions_client');
+        $show_inst_is = !is_field_hidden('orders', 'instructions_is');
+        $show_inst_vendor = !is_field_hidden('orders', 'instructions_vendor');
+        
+        if ($show_desc || $show_notes || $show_inst_client || $show_inst_is || $show_inst_vendor): 
+        ?>
         <div class="widget-card" style="margin-top: 20px;">
             <h3><i class="fas fa-align-left"></i> Description, Notes &amp; Instructions</h3>
-            <?php if ($order['description']): ?><p><strong>Description:</strong><br><?php echo nl2br(htmlspecialchars($order['description'])); ?></p><?php endif; ?>
-            <?php if ($order['notes']): ?><p><strong>Notes:</strong><br><?php echo nl2br(htmlspecialchars($order['notes'])); ?></p><?php endif; ?>
-            <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 15px; margin-top: 10px;">
+            <?php if ($show_desc): ?><p><strong>Description:</strong><br><?php echo nl2br(htmlspecialchars($order['description'])); ?></p><?php endif; ?>
+            <?php if ($show_notes): ?><p><strong>Notes:</strong><br><?php echo nl2br(htmlspecialchars($order['notes'])); ?></p><?php endif; ?>
+            
+            <?php if ($show_inst_client || $show_inst_is || $show_inst_vendor): ?>
+            <div style="display: grid; grid-template-columns: repeat(<?php echo ($show_inst_client?1:0)+($show_inst_is?1:0)+($show_inst_vendor?1:0); ?>, 1fr); gap: 15px; margin-top: 10px;">
+                <?php if ($show_inst_client): ?>
                 <div style="background:#f8fafc; padding:10px; border-radius:8px;"><strong>From Client</strong><br><span style="font-size:13px; color:#475569;"><?php echo $order['instructions_client'] ? nl2br(htmlspecialchars($order['instructions_client'])) : '—'; ?></span></div>
+                <?php endif; ?>
+                <?php if ($show_inst_is): ?>
                 <div style="background:#f8fafc; padding:10px; border-radius:8px;"><strong>From IS (Internal)</strong><br><span style="font-size:13px; color:#475569;"><?php echo $order['instructions_is'] ? nl2br(htmlspecialchars($order['instructions_is'])) : '—'; ?></span></div>
+                <?php endif; ?>
+                <?php if ($show_inst_vendor): ?>
                 <div style="background:#f8fafc; padding:10px; border-radius:8px;"><strong>From Vendor</strong><br><span style="font-size:13px; color:#475569;"><?php echo $order['instructions_vendor'] ? nl2br(htmlspecialchars($order['instructions_vendor'])) : '—'; ?></span></div>
+                <?php endif; ?>
             </div>
+            <?php endif; ?>
         </div>
         <?php endif; ?>
 
         <!-- Lifecycle Tracking -->
+        <?php 
+        $show_filing = !is_field_hidden('orders', 'date_of_filing');
+        $show_publish = !is_field_hidden('orders', 'date_of_publish');
+        $show_granted = !is_field_hidden('orders', 'is_granted');
+        $show_review = !is_field_hidden('orders', 'review_status');
+        
+        if ($show_filing || $show_publish || $show_granted || $show_review):
+        ?>
         <div class="widget-card" style="margin-top: 20px;">
             <h3><i class="fas fa-stream"></i> Lifecycle &amp; Status Tracking</h3>
             <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px;">
+                <?php if ($show_filing): ?>
                 <p><strong>Date of Filing:</strong><br><?php echo $order['date_of_filing'] ? date('d-M-Y', strtotime($order['date_of_filing'])) : '-'; ?></p>
+                <?php endif; ?>
+                <?php if ($show_publish): ?>
                 <p><strong>Date of Publish:</strong><br><?php echo $order['date_of_publish'] ? date('d-M-Y', strtotime($order['date_of_publish'])) : '-'; ?></p>
+                <?php endif; ?>
+                <?php if ($show_granted): ?>
                 <p><strong>Is Granted:</strong><br><?php echo htmlspecialchars($order['is_granted'] ?? 'Pending'); ?></p>
+                <?php endif; ?>
+                <?php if ($show_review): ?>
                 <p><strong>Review Status:</strong><br><?php echo htmlspecialchars($order['review_status'] ?? 'Not Started'); ?></p>
+                <?php endif; ?>
             </div>
         </div>
+        <?php endif; ?>
 
         <!-- Applicants & Inventors -->
         <div class="widget-card" style="margin-top: 20px;">
@@ -285,20 +417,28 @@ require_once '../../includes/header.php';
                 </div>
             <?php endforeach; endif; ?>
 
-            <?php if (isset($grouped_files['Signed Form 1']) || isset($grouped_files['POA'])): ?>
+            <?php 
+            $show_sf1 = !is_field_hidden('orders', 'signed_form1');
+            $show_poa = !is_field_hidden('orders', 'poa');
+            if ($show_sf1 || $show_poa): 
+            ?>
             <div style="margin-top:15px; border-top:1px solid var(--border-color); padding-top:10px;">
+                <?php if ($show_sf1): ?>
                 <p><strong>Signed Form 1:</strong></p>
                 <div style="display:flex; flex-wrap:wrap; gap:10px;">
                     <?php if (isset($grouped_files['Signed Form 1'])): foreach ($grouped_files['Signed Form 1'] as $f): ?>
                         <a href="<?php echo asset($f['file_path']); ?>" target="_blank" class="document-badge"><i class="fas fa-file-signature"></i> <?php echo htmlspecialchars($f['original_name']); ?></a>
                     <?php endforeach; else: echo '<span style="color:gray;">None</span>'; endif; ?>
                 </div>
+                <?php endif; ?>
+                <?php if ($show_poa): ?>
                 <p style="margin-top:10px;"><strong>POA:</strong></p>
                 <div style="display:flex; flex-wrap:wrap; gap:10px;">
                     <?php if (isset($grouped_files['POA'])): foreach ($grouped_files['POA'] as $f): ?>
                         <a href="<?php echo asset($f['file_path']); ?>" target="_blank" class="document-badge"><i class="fas fa-file-contract"></i> <?php echo htmlspecialchars($f['original_name']); ?></a>
                     <?php endforeach; else: echo '<span style="color:gray;">None</span>'; endif; ?>
                 </div>
+                <?php endif; ?>
             </div>
             <?php endif; ?>
         </div>
@@ -337,6 +477,94 @@ require_once '../../includes/header.php';
                 </div>
                 <?php endif; ?>
             </div>
+        </div>
+
+        <!-- Section: FERs -->
+        <div class="widget-card" style="margin-top: 20px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-color); padding-bottom: 10px; margin-bottom: 15px;">
+                <h3 style="margin: 0;"><i class="fas fa-file-alt"></i> Examination Responses (FER)</h3>
+                <button type="button" class="btn btn-primary" style="padding: 6px 12px; font-size: 13px;" onclick="document.getElementById('modalAddFER').style.display='flex'">Add FER</button>
+            </div>
+            
+            <?php if (empty($fers)): ?>
+                <p style="color: gray; font-size: 13px; text-align: center; padding: 20px;">No FERs recorded yet.</p>
+            <?php else: ?>
+                <div style="display: flex; flex-direction: column; gap: 15px;">
+                    <?php foreach ($fers as $i => $fer): ?>
+                        <div style="border: 1px solid var(--border-color); border-radius: 8px; padding: 15px; background: #f8fafc; position: relative;">
+                            <form method="POST" onsubmit="return confirm('Are you sure you want to delete this FER?');" style="position: absolute; right: 15px; top: 15px;">
+                                <input type="hidden" name="action" value="delete_fer">
+                                <input type="hidden" name="fer_id" value="<?php echo $fer['id']; ?>">
+                                <button type="submit" style="background: none; border: none; color: #ef4444; cursor: pointer; font-size: 16px;" title="Delete FER"><i class="fas fa-trash"></i></button>
+                            </form>
+                            <h4 style="margin: 0 0 10px 0; color: var(--primary-blue);">FER #<?php echo $i + 1; ?> <?php if ($fer['status_name']): ?><span class="badge" style="font-size:11px; margin-left:10px;"><?php echo htmlspecialchars($fer['status_name']); ?></span><?php endif; ?></h4>
+                            <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; font-size: 13px;">
+                                <p style="margin: 0;"><strong>Receipt Date:</strong><br><?php echo $fer['receipt_date'] ? date('d-M-Y', strtotime($fer['receipt_date'])) : '-'; ?></p>
+                                <p style="margin: 0;"><strong>Response Ready:</strong><br><?php echo $fer['response_ready_date'] ? date('d-M-Y', strtotime($fer['response_ready_date'])) : '-'; ?></p>
+                                <p style="margin: 0;"><strong>Due Date:</strong><br><?php echo $fer['due_date'] ? date('d-M-Y', strtotime($fer['due_date'])) : '-'; ?></p>
+                            </div>
+                            <div style="margin-top: 10px; border-top: 1px dashed #cbd5e1; padding-top: 10px;">
+                                <h5 style="margin: 0 0 5px 0; color: #475569;">Payment Info (Optional)</h5>
+                                <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; font-size: 13px;">
+                                    <p style="margin: 0;"><strong>Invoice:</strong><br><?php echo htmlspecialchars($fer['invoice_number'] ?: '-'); ?></p>
+                                    <p style="margin: 0;"><strong>Amount:</strong><br>₹<?php echo number_format($fer['amount_received'], 2); ?></p>
+                                    <p style="margin: 0;"><strong>GST:</strong><br>₹<?php echo number_format($fer['gst_amount'], 2); ?></p>
+                                    <p style="margin: 0;"><strong>Paid On:</strong><br><?php echo $fer['payment_date'] ? date('d-M-Y', strtotime($fer['payment_date'])) : '-'; ?></p>
+                                </div>
+                            </div>
+                            <?php if ($fer['notes']): ?>
+                                <div style="margin-top: 10px; background: white; padding: 10px; border-radius: 4px; font-size: 12px; border: 1px solid #e2e8f0; color: #334155;">
+                                    <strong>Notes:</strong><br><?php echo nl2br(htmlspecialchars($fer['notes'])); ?>
+                                </div>
+                            <?php endif; ?>
+                        </div>
+                    <?php endforeach; ?>
+                </div>
+            <?php endif; ?>
+        </div>
+
+        <!-- Section: Hearings -->
+        <div class="widget-card" style="margin-top: 20px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-color); padding-bottom: 10px; margin-bottom: 15px;">
+                <h3 style="margin: 0;"><i class="fas fa-gavel"></i> Hearings</h3>
+                <button type="button" class="btn btn-primary" style="padding: 6px 12px; font-size: 13px;" onclick="document.getElementById('modalAddHearing').style.display='flex'">Add Hearing</button>
+            </div>
+            
+            <?php if (empty($hearings)): ?>
+                <p style="color: gray; font-size: 13px; text-align: center; padding: 20px;">No Hearings recorded yet.</p>
+            <?php else: ?>
+                <div style="display: flex; flex-direction: column; gap: 15px;">
+                    <?php foreach ($hearings as $i => $hearing): ?>
+                        <div style="border: 1px solid var(--border-color); border-radius: 8px; padding: 15px; background: #f8fafc; position: relative;">
+                            <form method="POST" onsubmit="return confirm('Are you sure you want to delete this Hearing?');" style="position: absolute; right: 15px; top: 15px;">
+                                <input type="hidden" name="action" value="delete_hearing">
+                                <input type="hidden" name="hearing_id" value="<?php echo $hearing['id']; ?>">
+                                <button type="submit" style="background: none; border: none; color: #ef4444; cursor: pointer; font-size: 16px;" title="Delete Hearing"><i class="fas fa-trash"></i></button>
+                            </form>
+                            <h4 style="margin: 0 0 10px 0; color: var(--primary-blue);">Hearing #<?php echo $i + 1; ?> <?php if ($hearing['status_name']): ?><span class="badge" style="font-size:11px; margin-left:10px;"><?php echo htmlspecialchars($hearing['status_name']); ?></span><?php endif; ?></h4>
+                            <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; font-size: 13px;">
+                                <p style="margin: 0;"><strong>Notice Received:</strong><br><?php echo $hearing['notice_received_date'] ? date('d-M-Y', strtotime($hearing['notice_received_date'])) : '-'; ?></p>
+                                <p style="margin: 0;"><strong>Hearing Date:</strong><br><?php echo $hearing['hearing_date'] ? date('d-M-Y', strtotime($hearing['hearing_date'])) : '-'; ?></p>
+                                <p style="margin: 0;"><strong>Response Ready:</strong><br><?php echo $hearing['response_ready_date'] ? date('d-M-Y', strtotime($hearing['response_ready_date'])) : '-'; ?></p>
+                            </div>
+                            <div style="margin-top: 10px; border-top: 1px dashed #cbd5e1; padding-top: 10px;">
+                                <h5 style="margin: 0 0 5px 0; color: #475569;">Payment Info (Optional)</h5>
+                                <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; font-size: 13px;">
+                                    <p style="margin: 0;"><strong>Invoice:</strong><br><?php echo htmlspecialchars($hearing['invoice_number'] ?: '-'); ?></p>
+                                    <p style="margin: 0;"><strong>Amount:</strong><br>₹<?php echo number_format($hearing['amount_received'], 2); ?></p>
+                                    <p style="margin: 0;"><strong>GST:</strong><br>₹<?php echo number_format($hearing['gst_amount'], 2); ?></p>
+                                    <p style="margin: 0;"><strong>Paid On:</strong><br><?php echo $hearing['payment_date'] ? date('d-M-Y', strtotime($hearing['payment_date'])) : '-'; ?></p>
+                                </div>
+                            </div>
+                            <?php if ($hearing['notes']): ?>
+                                <div style="margin-top: 10px; background: white; padding: 10px; border-radius: 4px; font-size: 12px; border: 1px solid #e2e8f0; color: #334155;">
+                                    <strong>Notes:</strong><br><?php echo nl2br(htmlspecialchars($hearing['notes'])); ?>
+                                </div>
+                            <?php endif; ?>
+                        </div>
+                    <?php endforeach; ?>
+                </div>
+            <?php endif; ?>
         </div>
     </div>
 
@@ -389,6 +617,139 @@ require_once '../../includes/header.php';
             <p style="font-size: 13px;"><strong>Created:</strong><br><?php echo date('d-M-Y H:i', strtotime($order['created_at'])); ?></p>
             <p style="font-size: 13px;"><strong>Last Update:</strong><br><?php echo date('d-M-Y H:i', strtotime($order['updated_at'])); ?></p>
         </div>
+    </div>
+    </div>
+</div>
+
+<!-- Modal: Add FER -->
+<div id="modalAddFER" style="display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 1000; align-items: center; justify-content: center;">
+    <div style="background: var(--card-bg); width: 100%; max-width: 600px; border-radius: 8px; padding: 20px; max-height: 90vh; overflow-y: auto;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
+            <h3 style="margin: 0;">Add Examination Response (FER)</h3>
+            <button type="button" onclick="document.getElementById('modalAddFER').style.display='none'" style="background: none; border: none; font-size: 20px; cursor: pointer;">&times;</button>
+        </div>
+        <form method="POST">
+            <input type="hidden" name="action" value="add_fer">
+            <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 15px;">
+                <div class="form-group">
+                    <label class="form-label">Receipt Date</label>
+                    <input type="date" name="receipt_date" class="form-input">
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Response Ready Date</label>
+                    <input type="date" name="response_ready_date" class="form-input">
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Due Date</label>
+                    <input type="date" name="due_date" class="form-input">
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Status</label>
+                    <select name="status_id" class="form-input">
+                        <option value="">Select Status</option>
+                        <?php foreach ($fer_statuses as $s): ?>
+                            <option value="<?php echo $s['id']; ?>"><?php echo htmlspecialchars($s['status_name']); ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+            </div>
+
+            <h4 style="margin: 20px 0 10px; border-top: 1px solid var(--border-color); padding-top: 15px;">Payment Details (Optional)</h4>
+            <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 15px;">
+                <div class="form-group">
+                    <label class="form-label">Invoice Number</label>
+                    <input type="text" name="invoice_number" class="form-input">
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Payment Date</label>
+                    <input type="date" name="payment_date" class="form-input">
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Amount Received</label>
+                    <input type="number" step="0.01" name="amount_received" class="form-input" value="0">
+                </div>
+                <div class="form-group">
+                    <label class="form-label">GST Amount</label>
+                    <input type="number" step="0.01" name="gst_amount" class="form-input" value="0">
+                </div>
+            </div>
+
+            <div class="form-group" style="margin-top: 15px;">
+                <label class="form-label">Notes</label>
+                <textarea name="notes" class="form-input" rows="3"></textarea>
+            </div>
+
+            <div style="margin-top: 20px; text-align: right;">
+                <button type="button" class="btn btn-secondary" onclick="document.getElementById('modalAddFER').style.display='none'">Cancel</button>
+                <button type="submit" class="btn btn-primary" style="margin-left: 10px;">Save FER</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Modal: Add Hearing -->
+<div id="modalAddHearing" style="display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 1000; align-items: center; justify-content: center;">
+    <div style="background: var(--card-bg); width: 100%; max-width: 600px; border-radius: 8px; padding: 20px; max-height: 90vh; overflow-y: auto;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
+            <h3 style="margin: 0;">Add Hearing</h3>
+            <button type="button" onclick="document.getElementById('modalAddHearing').style.display='none'" style="background: none; border: none; font-size: 20px; cursor: pointer;">&times;</button>
+        </div>
+        <form method="POST">
+            <input type="hidden" name="action" value="add_hearing">
+            <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 15px;">
+                <div class="form-group">
+                    <label class="form-label">Notice Received Date</label>
+                    <input type="date" name="notice_received_date" class="form-input">
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Hearing Date</label>
+                    <input type="date" name="hearing_date" class="form-input">
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Response Ready Date</label>
+                    <input type="date" name="response_ready_date" class="form-input">
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Status</label>
+                    <select name="status_id" class="form-input">
+                        <option value="">Select Status</option>
+                        <?php foreach ($hearing_statuses as $s): ?>
+                            <option value="<?php echo $s['id']; ?>"><?php echo htmlspecialchars($s['status_name']); ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+            </div>
+
+            <h4 style="margin: 20px 0 10px; border-top: 1px solid var(--border-color); padding-top: 15px;">Payment Details (Optional)</h4>
+            <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 15px;">
+                <div class="form-group">
+                    <label class="form-label">Invoice Number</label>
+                    <input type="text" name="invoice_number" class="form-input">
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Payment Date</label>
+                    <input type="date" name="payment_date" class="form-input">
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Amount Received</label>
+                    <input type="number" step="0.01" name="amount_received" class="form-input" value="0">
+                </div>
+                <div class="form-group">
+                    <label class="form-label">GST Amount</label>
+                    <input type="number" step="0.01" name="gst_amount" class="form-input" value="0">
+                </div>
+            </div>
+
+            <div class="form-group" style="margin-top: 15px;">
+                <label class="form-label">Notes</label>
+                <textarea name="notes" class="form-input" rows="3"></textarea>
+            </div>
+
+            <div style="margin-top: 20px; text-align: right;">
+                <button type="button" class="btn btn-secondary" onclick="document.getElementById('modalAddHearing').style.display='none'">Cancel</button>
+                <button type="submit" class="btn btn-primary" style="margin-left: 10px;">Save Hearing</button>
+            </div>
+        </form>
     </div>
 </div>
 

@@ -53,6 +53,46 @@
                 }
             });
         });
+
+        // Global negative number prevention for all number inputs
+        document.querySelectorAll('input[type="number"]').forEach(input => {
+            if (!input.hasAttribute('min')) {
+                input.setAttribute('min', '0');
+            }
+        });
+
+        document.body.addEventListener('keydown', function(e) {
+            if (e.target.matches('input[type="number"]')) {
+                if (e.key === '-') {
+                    e.preventDefault();
+                }
+            }
+        });
+
+        document.body.addEventListener('input', function(e) {
+            if (e.target.matches('input[type="number"]')) {
+                if (!e.target.hasAttribute('min')) {
+                    e.target.setAttribute('min', '0');
+                }
+                const val = parseFloat(e.target.value);
+                if (!isNaN(val) && val < 0) {
+                    e.target.value = 0;
+                    e.target.setCustomValidity('Value cannot be less than 0.');
+                    e.target.reportValidity();
+                } else {
+                    e.target.setCustomValidity('');
+                }
+            }
+        });
+
+        document.body.addEventListener('change', function(e) {
+            if (e.target.matches('input[type="number"]')) {
+                const val = parseFloat(e.target.value);
+                if (!isNaN(val) && val < 0) {
+                    e.target.value = 0;
+                }
+            }
+        });
     });
     </script>
 </body>

@@ -6,7 +6,8 @@ require_once '../../includes/functions.php';
 header('Content-Type: application/json');
 
 $phone = $_GET['phone'] ?? '';
-$type = $_GET['type'] ?? 'client'; // vendor or client
+$type = $_GET['type'] ?? 'vendor'; // vendor or client
+$exclude_id = isset($_GET['exclude_parent_id']) ? (int)$_GET['exclude_parent_id'] : null;
 
 if (empty($phone)) {
     echo json_encode(['exists' => false]);
@@ -15,11 +16,6 @@ if (empty($phone)) {
 
 ensure_system_schema($pdo);
 
-$table = ($type === 'vendor') ? 'vendor_phones' : 'client_phones';
-
-$encrypted_phone = encrypt_data($phone);
-$stmt = $pdo->prepare("SELECT phone FROM $table WHERE phone = ?");
-$stmt->execute([$encrypted_phone]);
-$exists = (bool)$stmt->fetch();
+$exists = is_phone_registered($pdo, $phone, $type, $exclude_id);
 
 echo json_encode(['exists' => $exists]);

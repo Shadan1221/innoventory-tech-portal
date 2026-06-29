@@ -48,9 +48,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $stmt->execute([$username]);
         if ($stmt->fetch()) throw new Exception("Username already exists.");
 
-        $stmt = $pdo->prepare("SELECT id FROM sub_admins WHERE email = ? AND is_deleted = 0");
-        $stmt->execute([$email]);
-        if ($stmt->fetch()) throw new Exception("Email already registered to another sub-admin.");
+        if (is_email_registered($pdo, $email)) {
+            throw new Exception("Email '$email' is already registered in the system.");
+        }
 
         // Auto-generate password
         $plain_password = generate_random_password(12);
@@ -99,17 +99,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $pdo->commit();
 
         // 4. Send Welcome Email
-        $subject = "Welcome to Innoventory Solutions - Sub-Admin Account Created";
-        $login_link = BASE_URL . '/index.php';
-        $message = "
-            <h2>Welcome to the Team, $name</h2>
-            <p>Your sub-admin account is ready. Use the credentials below to login:</p>
-            <p><strong>Username:</strong> $username</p>
-            <p><strong>Password:</strong> $plain_password</p>
-            <p><a href='$login_link'>Login to Tech Portal</a></p>
-            <p>For security, please change your password upon your first login.</p>
-        ";
-        $mail_sent = send_email($email, $subject, $message);
+        $mail_sent = send_welcome_email($email, $name, $username, $plain_password, 'sub-admin');
 
         if ($mail_sent) {
             $msg = 'The details and credentials have been sent to your mail ' . htmlspecialchars($email) . ' please check your mail.';
@@ -181,12 +171,12 @@ require_once '../../includes/header.php';
         <h3>Section 2: Document Uploads</h3>
         <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px;">
             <div class="form-group">
-                <label class="form-label">NDA *</label>
-                <input type="file" name="nda" class="form-input" required>
+                <label class="form-label">NDA</label>
+                <input type="file" name="nda" class="form-input">
             </div>
             <div class="form-group">
-                <label class="form-label">Employment Agreement *</label>
-                <input type="file" name="employment_agreement" class="form-input" required>
+                <label class="form-label">Employment Agreement</label>
+                <input type="file" name="employment_agreement" class="form-input">
             </div>
             <div class="form-group">
                 <label class="form-label">TDS Document</label>
@@ -220,14 +210,20 @@ document.getElementById('subAdminForm').addEventListener('submit', function(e) {
 // Uniqueness Checks
 function checkUniqueness(input, fieldType) {
     const value = input.value;
-    if (!value) return;
+    if (!value) {
+        const feedback = input.parentNode.querySelector('.uniqueness-feedback');
+        if (feedback) feedback.innerHTML = '';
+        return;
+    }
 
-    let feedback = input.nextElementSibling;
-    if (!feedback || !feedback.classList.contains('uniqueness-feedback')) {
+    let feedback = input.parentNode.querySelector('.uniqueness-feedback');
+    if (!feedback) {
         feedback = document.createElement('div');
         feedback.className = 'uniqueness-feedback';
         feedback.style.fontSize = '0.8rem';
         feedback.style.marginTop = '2px';
+        feedback.style.display = 'block';
+        feedback.style.width = '100%';
         input.parentNode.appendChild(feedback);
     }
 
@@ -261,19 +257,28 @@ document.getElementsByName('username')[0].addEventListener('blur', function() {
     // We need a check-username.php or use existing if any
     const input = this;
     const value = input.value;
-    if (!value) return;
+    if (!value) {
+        const feedback = input.parentNode.querySelector('.uniqueness-feedback');
+        if (feedback) feedback.innerHTML = '';
+        return;
+    }
     
+    let feedback = input.parentNode.querySelector('.uniqueness-feedback');
+    if (!feedback) {
+        feedback = document.createElement('div');
+        feedback.className = 'uniqueness-feedback';
+        feedback.style.fontSize = '0.8rem';
+        feedback.style.marginTop = '2px';
+        feedback.style.display = 'block';
+        feedback.style.width = '100%';
+        input.parentNode.appendChild(feedback);
+    }
+
+    feedback.innerHTML = 'Checking...';
+
     fetch(`../../check-username.php?username=${encodeURIComponent(value)}`)
         .then(r => r.json())
         .then(data => {
-            let feedback = input.nextElementSibling;
-            if (!feedback || !feedback.classList.contains('uniqueness-feedback')) {
-                feedback = document.createElement('div');
-                feedback.className = 'uniqueness-feedback';
-                feedback.style.fontSize = '0.8rem';
-                feedback.style.marginTop = '2px';
-                input.parentNode.appendChild(feedback);
-            }
             if (data.exists) {
                 feedback.innerHTML = '<span style="color:red;">✗ Username taken</span>';
                 input.setCustomValidity('Username taken.');

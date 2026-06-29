@@ -16,19 +16,6 @@ if (empty($email)) {
 
 ensure_system_schema($pdo);
 
-$table = ($type === 'vendor') ? 'vendor_emails' : 'client_emails';
-$parent_col = ($type === 'vendor') ? 'vendor_id' : 'client_id';
-
-$encrypted_email = encrypt_data($email);
-$sql = "SELECT $parent_col as parent_id FROM $table WHERE (email = ? OR email = ?) AND is_deleted = 0";
-$params = [$email, $encrypted_email];
-if ($exclude_id) {
-    $sql .= " AND $parent_col != ?";
-    $params[] = $exclude_id;
-}
-
-$stmt = $pdo->prepare($sql);
-$stmt->execute($params);
-$exists = (bool)$stmt->fetch();
+$exists = is_email_registered($pdo, $email, $type, $exclude_id);
 
 echo json_encode(['exists' => $exists]);

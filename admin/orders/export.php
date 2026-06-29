@@ -53,17 +53,19 @@ if ($format === 'excel') {
     if (!is_field_hidden('orders', 'total_invoice_value')) echo '<th>Total Value</th>';
     echo '</tr>';
     
+    foreach ($orders as $o) {
         echo '<tr>';
-        if (!is_field_hidden('orders', 'order_ref')) echo '<td>' . $o['order_ref'] . '</td>';
-        if (!is_field_hidden('orders', 'client_id')) echo '<td>' . decrypt_data($o['company_name']) . '</td>';
-        if (!is_field_hidden('orders', 'work_type')) echo '<td>' . $o['work_type'] . '</td>';
-        if (!is_field_hidden('orders', 'order_onboarding_date')) echo '<td>' . $o['date_filed'] . '</td>';
-        if (!is_field_hidden('orders', 'status')) echo '<td>' . $o['status'] . '</td>';
-        if (!is_field_hidden('orders', 'expected_completion_date')) echo '<td>' . $o['days_left'] . '</td>';
-        if (!is_field_hidden('orders', 'country')) echo '<td>' . $o['country'] . '</td>';
-        if (!is_field_hidden('orders', 'expected_completion_date')) echo '<td>' . $o['expected_completion_date'] . '</td>';
-        if (!is_field_hidden('orders', 'total_invoice_value')) echo '<td>' . $o['total_invoice_value'] . '</td>';
+        if (!is_field_hidden('orders', 'order_ref')) echo '<td>' . htmlspecialchars($o['order_ref']) . '</td>';
+        if (!is_field_hidden('orders', 'client_id')) echo '<td>' . htmlspecialchars(decrypt_data($o['company_name'])) . '</td>';
+        if (!is_field_hidden('orders', 'work_type')) echo '<td>' . htmlspecialchars($o['work_type']) . '</td>';
+        if (!is_field_hidden('orders', 'order_onboarding_date')) echo '<td>' . htmlspecialchars($o['date_filed']) . '</td>';
+        if (!is_field_hidden('orders', 'status')) echo '<td>' . htmlspecialchars($o['status']) . '</td>';
+        if (!is_field_hidden('orders', 'expected_completion_date')) echo '<td>' . htmlspecialchars($o['days_left']) . '</td>';
+        if (!is_field_hidden('orders', 'country')) echo '<td>' . htmlspecialchars($o['country']) . '</td>';
+        if (!is_field_hidden('orders', 'expected_completion_date')) echo '<td>' . htmlspecialchars($o['expected_completion_date']) . '</td>';
+        if (!is_field_hidden('orders', 'total_invoice_value')) echo '<td>' . htmlspecialchars($o['total_invoice_value']) . '</td>';
         echo '</tr>';
+    }
     echo '</table>';
     exit;
 } else {

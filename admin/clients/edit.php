@@ -16,28 +16,28 @@ $error = '';
 function check_uniqueness_client_edit($pdo, $emails, $phones, $exclude_id) {
     // Check Emails
     if (!empty($emails)) {
-        $stmt = $pdo->prepare("SELECT id FROM client_emails WHERE (email = ? OR email = ?) AND client_id != ? AND is_deleted = 0");
         foreach ($emails as $email) {
             $email = normalize_email_value($email);
             if (empty($email)) continue;
-            $stmt->execute([$email, encrypt_data($email), $exclude_id]);
-            if ($stmt->fetch()) return "Email '$email' is already registered to another client.";
+            if (is_email_registered($pdo, $email, 'client', $exclude_id)) {
+                return "Email '$email' is already registered in the system.";
+            }
         }
     }
     // Check Phones
     if (!empty($phones)) {
-        $stmt = $pdo->prepare("SELECT id FROM client_phones WHERE phone = ? AND client_id != ? AND is_deleted = 0");
         foreach ($phones as $phone) {
             if (empty($phone)) continue;
-            $stmt->execute([encrypt_data($phone), $exclude_id]);
-            if ($stmt->fetch()) return "Phone number '$phone' is already registered to another client.";
+            if (is_phone_registered($pdo, $phone, 'client', $exclude_id)) {
+                return "Phone number '$phone' is already registered in the system.";
+            }
         }
     }
     return null;
 }
 
 // Get Client Data
-$stmt = $pdo->prepare("SELECT c.*, u.username FROM clients c JOIN users u ON c.user_id = u.id WHERE c.id = ? AND c.is_deleted = 0");
+$stmt = $pdo->prepare("SELECT c.*, u.username, u.login_disabled FROM clients c JOIN users u ON c.user_id = u.id WHERE c.id = ? AND c.is_deleted = 0");
 $stmt->execute([$id]);
 $client = $stmt->fetch();
 if (!$client) redirect('admin/clients/list.php');
@@ -61,13 +61,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         // Update User
         $username = sanitize($_POST['username']);
+        $login_disabled = isset($_POST['login_disabled']) ? 1 : 0;
         if (!empty($_POST['password'])) {
             $password = password_hash($_POST['password'], PASSWORD_DEFAULT);
-            $stmt = $pdo->prepare("UPDATE users SET username = ?, password_hash = ? WHERE id = ?");
-            $stmt->execute([$username, $password, $client['user_id']]);
+            $stmt = $pdo->prepare("UPDATE users SET username = ?, password_hash = ?, login_disabled = ? WHERE id = ?");
+            $stmt->execute([$username, $password, $login_disabled, $client['user_id']]);
         } else {
-            $stmt = $pdo->prepare("UPDATE users SET username = ? WHERE id = ?");
-            $stmt->execute([$username, $client['user_id']]);
+            $stmt = $pdo->prepare("UPDATE users SET username = ?, login_disabled = ? WHERE id = ?");
+            $stmt->execute([$username, $login_disabled, $client['user_id']]);
         }
 
         // Update Client
@@ -88,8 +89,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $notes = !empty($_POST['notes']) ? sanitize($_POST['notes']) : null;
         $description = !empty($_POST['description']) ? sanitize($_POST['description']) : null;
 
-        $stmt = $pdo->prepare("UPDATE clients SET onboarding_date = ?, company_type = ?, title = ?, company_name = ?, friendly_name = ?, company_address = ?, postal_address = ?, city = ?, state = ?, country = ?, pin_code = ?, gst_number = ?, dpiit_registered = ?, dpiit_valid_till = ?, notes = ?, description = ? WHERE id = ?");
-        $stmt->execute([$onboarding_date, $company_type, $title, $company_name, $friendly_name, $company_address, $postal_address, $city, $state, $country, $pin_code, $gst_number, $dpiit_registered, $dpiit_valid_till, $notes, $description, $id]);
+        $is_draft = isset($_POST['save_draft']) ? 1 : 0;
+        $stmt = $pdo->prepare("UPDATE clients SET onboarding_date = ?, company_type = ?, title = ?, company_name = ?, friendly_name = ?, company_address = ?, postal_address = ?, city = ?, state = ?, country = ?, pin_code = ?, gst_number = ?, dpiit_registered = ?, dpiit_valid_till = ?, notes = ?, description = ?, is_draft = ? WHERE id = ?");
+        $stmt->execute([$onboarding_date, $company_type, $title, $company_name, $friendly_name, $company_address, $postal_address, $city, $state, $country, $pin_code, $gst_number, $dpiit_registered, $dpiit_valid_till, $notes, $description, $is_draft, $id]);
 
         // Handle logo upload (optional)
         if (isset($_FILES['company_logo']) && $_FILES['company_logo']['error'] === 0) {
@@ -106,11 +108,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         // Update Emails
         $pdo->prepare("UPDATE client_emails SET is_deleted = 1 WHERE client_id = ?")->execute([$id]);
         if (isset($_POST['emails'])) {
-            $stmt = $pdo->prepare("INSERT INTO client_emails (client_id, email, is_primary) VALUES (?, ?, ?)");
+            $stmt = $pdo->prepare("INSERT INTO client_emails (client_id, email, is_primary, is_otp) VALUES (?, ?, ?, ?)");
+            $otp_emails = $_POST['otp_emails'] ?? [];
             foreach ($_POST['emails'] as $index => $email) {
                 $email = normalize_email_value($email);
                 if (!empty($email)) {
-                    $stmt->execute([$id, $email, ($index === 0 ? 1 : 0)]);
+                    $is_primary = ($index === 0) ? 1 : 0;
+                    $is_otp = in_array($index, $otp_emails) ? 1 : 0;
+                    if ($is_primary) $is_otp = 1; // Primary always gets OTP
+                    $stmt->execute([$id, $email, $is_primary, $is_otp]);
                 }
             }
         }
@@ -269,17 +275,23 @@ require_once '../../includes/header.php';
         <div id="email_container">
             <label class="form-label">Emails</label>
             <?php if (empty($emails)): ?>
-                <div style="display: flex; flex-direction: column; gap: 5px; margin-bottom: 5px;">
-                    <div style="display: flex; gap: 10px;">
+                <div style="display: flex; flex-direction: column; gap: 5px; margin-bottom: 5px;" class="email-entry">
+                    <div style="display: flex; gap: 10px; align-items: center;">
                         <input type="email" name="emails[]" class="form-input ajax-check-email" pattern="[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$" title="Please enter a valid email address.">
+                        <label style="display: flex; align-items: center; gap: 5px; font-size: 13px; white-space: nowrap; margin: 0;">
+                            <input type="checkbox" name="otp_emails[]" value="0" checked> Receive OTP
+                        </label>
                         <button type="button" class="btn btn-secondary add-email">+</button>
                     </div>
                 </div>
             <?php else: ?>
                 <?php foreach ($emails as $index => $e): ?>
-                    <div style="display: flex; flex-direction: column; gap: 5px; margin-bottom: 5px;">
-                        <div style="display: flex; gap: 10px;">
+                    <div style="display: flex; flex-direction: column; gap: 5px; margin-bottom: 5px;" class="email-entry">
+                        <div style="display: flex; gap: 10px; align-items: center;">
                             <input type="email" name="emails[]" class="form-input ajax-check-email" pattern="[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$" title="Please enter a valid email address." value="<?php echo sanitize(decode_email_value($e['email'])); ?>">
+                            <label style="display: flex; align-items: center; gap: 5px; font-size: 13px; white-space: nowrap; margin: 0;">
+                                <input type="checkbox" name="otp_emails[]" value="<?php echo $index; ?>" <?php echo ($e['is_primary'] || $e['is_otp']) ? 'checked' : ''; ?> <?php echo $e['is_primary'] ? 'onclick="return false;" style="opacity:0.5;" title="Primary email must receive OTP"' : ''; ?>> Receive OTP
+                            </label>
                             <?php if ($index === 0): ?>
                                 <button type="button" class="btn btn-secondary add-email">+</button>
                             <?php else: ?>
@@ -343,15 +355,163 @@ require_once '../../includes/header.php';
         <button type="button" class="btn btn-secondary add-poc">Add Another PoC</button>
     </div>
 
-    <div style="margin-top: 30px; display: flex; justify-content: space-between; align-items: center;">
-        <button type="submit" class="btn btn-primary" style="padding: 15px 50px;">Update Client</button>
-        <div style="font-size: 12px; color: gray; text-align: right;">
-            <strong>Record Audit:</strong><br>
-            Created: <?php echo date('d-M-Y H:i', strtotime($client['created_at'])); ?><br>
-            Last Updated: <?php echo date('d-M-Y H:i', strtotime($client['updated_at'])); ?>
-        </div>
+    <!-- Disable Login Checkbox -->
+    <div class="widget-card" style="margin-top: 20px;">
+        <label style="display: flex; align-items: center; gap: 10px; cursor: pointer; font-weight: 500; color: var(--text-color);">
+            <input type="checkbox" name="login_disabled" value="1" style="width: 18px; height: 18px; cursor: pointer;" <?php echo (int)$client['login_disabled'] === 1 ? 'checked' : ''; ?>>
+            Do you want to disable their login?
+        </label>
+    </div>
+
+    <div style="margin-top: 30px; display: flex; gap: 15px; align-items: center;">
+        <button type="submit" name="save_client" class="btn btn-primary" style="padding: 15px 50px;">Update Client</button>
+        <button type="submit" name="save_draft" class="btn btn-secondary" style="padding: 15px 30px; border: 2px dashed var(--border-color); background: none; color: var(--text-color);" onclick="document.getElementById('editClientForm').querySelectorAll('[required]').forEach(el => el.removeAttribute('required'));">
+            Save as Draft
+        </button>
     </div>
 </form>
+
+<?php 
+$client_id = $id;
+?>
+<div class="widget-card" style="margin-top: 20px;">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px;">
+        <h3>File Management</h3>
+        <div style="display: flex; gap: 10px;">
+            <button type="button" onclick="document.getElementById('uploadSection').classList.toggle('hidden')" class="btn btn-secondary" style="padding: 5px 15px; font-size: 14px; background-color: var(--primary-blue); color: white; border: none; display: inline-flex; align-items: center; gap: 5px;">
+                <svg style="width: 14px; height: 14px; fill: white;" viewBox="0 0 24 24"><path d="M9 16h6v-6h4l-7-7-7 7h4v6zm-4 2v2h14v-2H5z"/></svg>
+                Upload New
+            </button>
+        </div>
+    </div>
+
+    <!-- Upload Section (Hidden by default) -->
+    <div id="uploadSection" class="hidden" style="margin-bottom: 20px; padding: 20px; border: 1px dashed var(--border-color); border-radius: 12px; background: var(--bg-color);">
+        <form action="file-action.php" method="POST" enctype="multipart/form-data" style="display: grid; grid-template-columns: 1fr 1fr auto; gap: 15px; align-items: end;">
+            <input type="hidden" name="action" value="upload">
+            <input type="hidden" name="client_id" value="<?php echo $client_id; ?>">
+            <div class="form-group" style="margin-bottom: 0;">
+                <label class="form-label">File Type</label>
+                <select name="file_type" class="form-input" required style="padding: 10px;">
+                    <option value="TDS File">TDS File</option>
+                    <option value="GST File">GST File</option>
+                    <option value="NDA">NDA</option>
+                    <option value="Agreement">Agreement</option>
+                    <option value="Quotation">Quotation</option>
+                    <option value="PAN Card">PAN Card</option>
+                    <option value="Udhyam Registration">Udhyam Registration</option>
+                    <option value="POA-Patent">POA-Patent</option>
+                    <option value="POA-Trademark">POA-Trademark</option>
+                    <option value="POA-Design">POA-Design</option>
+                    <option value="Others">Others</option>
+                </select>
+            </div>
+            <div class="form-group" style="margin-bottom: 0;">
+                <label class="form-label">Select Files (Max 5MB each)</label>
+                <input type="file" name="files[]" class="form-input" required multiple style="padding: 8px;" accept=".pdf,image/*,.doc,.docx,.xls,.xlsx">
+            </div>
+            <button type="submit" class="btn btn-primary" style="padding: 12px 25px;">Upload</button>
+        </form>
+    </div>
+
+    <!-- Active Files -->
+    <h4>Active Files</h4>
+    <div class="table-container">
+        <table>
+            <thead>
+                <tr>
+                    <th>Type</th>
+                    <th>Filename</th>
+                    <th>Uploaded Date</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                <?php 
+                $files_active_stmt = $pdo->prepare("SELECT * FROM client_files WHERE client_id = ? AND (is_deleted = 0 OR is_deleted IS NULL)");
+                $files_active_stmt->execute([$client_id]);
+                $active_count = 0;
+                while($f = $files_active_stmt->fetch()): 
+                    $active_count++;
+                ?>
+                    <tr>
+                        <td><span style="background: #e2e8f0; color: #475569; padding: 2px 8px; border-radius: 4px; font-size: 11px; font-weight: 600;"><?php echo strtoupper($f['file_type']); ?></span></td>
+                        <td><?php echo sanitize($f['original_name']); ?></td>
+                        <td><?php echo date('d-M-Y', strtotime($f['created_at'])); ?></td>
+                        <td>
+                            <div style="display: flex; gap: 10px;">
+                                <a href="<?php echo asset($f['file_path']); ?>" download class="btn" style="padding: 5px; background: none; border: none; cursor: pointer;" title="Download">
+                                    <svg style="width: 18px; height: 18px; fill: var(--primary-blue);" viewBox="0 0 24 24"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
+                                </a>
+                                <form action="file-action.php" method="POST" style="display:inline;" onsubmit="return confirm('Are you sure you want to remove this file? It can be restored later.')">
+                                    <input type="hidden" name="action" value="delete">
+                                    <input type="hidden" name="file_id" value="<?php echo $f['id']; ?>">
+                                    <input type="hidden" name="client_id" value="<?php echo $client_id; ?>">
+                                    <button type="submit" class="btn" style="padding: 5px; background: none; border: none; cursor: pointer;" title="Delete">
+                                        <svg style="width: 18px; height: 18px; fill: #ef4444;" viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>
+                                    </button>
+                                </form>
+                            </div>
+                        </td>
+                    </tr>
+                <?php endwhile; ?>
+                <?php if ($active_count === 0): ?>
+                    <tr><td colspan="4" style="text-align: center; color: gray; padding: 20px;">No active files found.</td></tr>
+                <?php endif; ?>
+            </tbody>
+        </table>
+    </div>
+
+    <!-- Deleted Files -->
+    <?php 
+    $files_deleted_stmt = $pdo->prepare("SELECT * FROM client_files WHERE client_id = ? AND is_deleted = 1");
+    $files_deleted_stmt->execute([$client_id]);
+    $deleted_files = $files_deleted_stmt->fetchAll();
+    $deleted_count = count($deleted_files);
+    ?>
+    <div style="margin-top: 20px;">
+        <button type="button" onclick="document.getElementById('deletedFilesPanel').classList.toggle('hidden')" class="btn btn-secondary" style="padding: 5px 15px; font-size: 13px; background: none; border: 1px solid var(--border-color); color: var(--text-color);">
+            Show Deleted Files (<?php echo $deleted_count; ?>)
+        </button>
+        
+        <div id="deletedFilesPanel" class="hidden" style="margin-top: 15px;">
+            <div class="table-container">
+                <table style="opacity: 0.7;">
+                    <thead>
+                        <tr>
+                            <th>Type</th>
+                            <th>Filename</th>
+                            <th>Deleted Date</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php foreach($deleted_files as $f): ?>
+                            <tr style="text-decoration: line-through; color: gray;">
+                                <td><?php echo strtoupper($f['file_type']); ?></td>
+                                <td><?php echo sanitize($f['original_name']); ?></td>
+                                <td><?php echo date('d-M-Y', strtotime($f['deleted_at'] ?? $f['created_at'])); ?></td>
+                                <td style="text-decoration: none;">
+                                    <form action="file-action.php" method="POST" style="display:inline;">
+                                        <input type="hidden" name="action" value="restore">
+                                        <input type="hidden" name="file_id" value="<?php echo $f['id']; ?>">
+                                        <input type="hidden" name="client_id" value="<?php echo $client_id; ?>">
+                                        <button type="submit" class="btn" style="padding: 5px; background: none; border: none; cursor: pointer;" title="Restore">
+                                            <svg style="width: 18px; height: 18px; fill: #28a745;" viewBox="0 0 24 24"><path d="M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z"/></svg>
+                                        </button>
+                                    </form>
+                                </td>
+                            </tr>
+                        <?php endforeach; ?>
+                        <?php if ($deleted_count === 0): ?>
+                            <tr><td colspan="4" style="text-align: center; color: gray; padding: 20px; text-decoration: none;">No deleted files.</td></tr>
+                        <?php endif; ?>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
 
 <script>
 document.addEventListener('DOMContentLoaded', function() {
@@ -385,7 +545,17 @@ document.addEventListener('DOMContentLoaded', function() {
         container.appendChild(div);
     }
 
-    document.querySelector('.add-email').addEventListener('click', () => addField('email_container', '<div style="display: flex; flex-direction: column; gap: 5px; margin-bottom: 5px;"><div style="display: flex; gap: 10px;"><input type="email" name="emails[]" class="form-input" pattern="[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$" title="Please enter a valid email address."><button type="button" class="btn btn-secondary remove-field" style="height:38px;">-</button></div></div>'));
+    document.querySelector('.add-email').addEventListener('click', () => {
+        const count = document.querySelectorAll('.email-entry').length;
+        addField('email_container', `<div style="display: flex; flex-direction: column; gap: 5px; margin-bottom: 5px;" class="email-entry"><div style="display: flex; gap: 10px; align-items: center;"><input type="email" name="emails[]" class="form-input" pattern="[a-z0-9._%+-]+@[a-z0-9.-]+\\.[a-z]{2,}$" title="Please enter a valid email address."><label style="display: flex; align-items: center; gap: 5px; font-size: 13px; white-space: nowrap; margin: 0;"><input type="checkbox" name="otp_emails[]" value="${count}"> Receive OTP</label><button type="button" class="btn btn-secondary remove-field" style="height:38px;">-</button></div></div>`);
+    });
+    
+    document.getElementById('clientForm').addEventListener('submit', function() {
+        document.querySelectorAll('.email-entry').forEach((entry, index) => {
+            const checkbox = entry.querySelector('input[type="checkbox"][name="otp_emails[]"]');
+            if (checkbox) checkbox.value = index;
+        });
+    });
     
     document.querySelector('.add-phone').addEventListener('click', () => {
         const html = `<?php echo str_replace(["\n", "\r"], '', render_phone_input('phones[]', '', true)); ?>`;

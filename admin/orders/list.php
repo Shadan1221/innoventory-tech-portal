@@ -4,6 +4,7 @@ require_admin();
 require_once '../../includes/db.php';
 require_once '../../includes/functions.php';
 
+ensure_system_schema($pdo);
 if (!ensure_finance_schema($pdo)) {
     require_once '../../includes/header.php';
     echo '<div class="alert alert-danger" style="background-color:#f8d7da;color:#721c24;padding:14px 16px;border-radius:6px;margin-bottom:20px;">'

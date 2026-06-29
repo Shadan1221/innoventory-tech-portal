@@ -84,7 +84,7 @@ $stmt_totals->execute($params);
 $totals_row = $stmt_totals->fetch();
 
 // Main Data
-$query = "SELECT p.*, o.order_ref, c.company_name 
+$query = "SELECT p.*, o.order_ref, o.total_invoice_value, o.gst_govt_fees, o.amount_paid_vendor, c.company_name 
           FROM payments_client p
           JOIN orders o ON p.order_id = o.id
           JOIN clients c ON o.client_id = c.id
@@ -195,7 +195,7 @@ require_once '../../includes/header.php';
         
         <div style="display: flex; gap: 10px; border-left: 1px solid var(--border-color); padding-left: 15px;">
             <?php 
-            $cols = ["S.No", "Customer", "Order", "Invoice", "Expected", "Received", "Last Payment", "Pending", "Exp. Date", "Days Left"];
+            $cols = ["S.No", "Customer", "Order", "Invoice", "Expected", "Received", "Last Payment", "Pending", "Exp. Date", "Days Left", "Profit"];
             foreach ($cols as $idx => $col_name): ?>
                 <label style="display: flex; align-items: center; gap: 5px; font-size: 12px; cursor: pointer;">
                     <input type="checkbox" checked onchange="toggleColumn(<?php echo $idx; ?>, this.checked)"> <?php echo $col_name; ?>
@@ -237,6 +237,7 @@ require_once '../../includes/header.php';
                         Expected Date <?php echo $sort === 'expected_payment_date' ? ($order === 'ASC' ? '↑' : '↓') : '↕'; ?>
                     </th>
                     <th style="color: white;">Days Left</th>
+                    <th style="color: white;">Profit (₹)</th>
                     <th style="text-align: right;">Actions</th>
                 </tr>
             </thead>
@@ -266,6 +267,7 @@ require_once '../../includes/header.php';
                             if ($diff < 0) $days_left = "<span style='color: #dc3545; font-weight: 600;'>Overdue</span>";
                             else $days_left = round($diff) . " days";
                         }
+                        $profit = (float)$r['total_invoice_value'] - (float)$r['amount_paid_vendor'] - (float)$r['gst_govt_fees'];
                     ?>
                         <tr>
                             <td><?php echo $sno++; ?></td>
@@ -278,6 +280,7 @@ require_once '../../includes/header.php';
                             <td style="font-weight: 600; color: <?php echo $pending > 0 ? '#f59e0b' : '#10b981'; ?>;">₹<?php echo number_format($pending, 2); ?></td>
                             <td style="<?php echo $date_style; ?>"><?php echo $r['expected_payment_date'] ? date('d M Y', strtotime($r['expected_payment_date'])) : '—'; ?></td>
                             <td><?php echo $days_left; ?></td>
+                            <td style="font-weight: 600; color: #10b981;">₹<?php echo number_format($profit, 2); ?></td>
                             <td style="text-align: right;">
                                 <div style="display: flex; gap: 8px; justify-content: flex-end;">
                                     <a href="edit-client.php?id=<?php echo $r['id']; ?>" title="View Record">

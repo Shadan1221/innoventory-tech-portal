@@ -45,6 +45,12 @@ function require_login() {
     if (!isset($_SESSION['user_id'])) {
         redirect('index.php');
     }
+    if (isset($_SESSION['password_change_required']) && $_SESSION['password_change_required'] == 1) {
+        $current_script = basename($_SERVER['SCRIPT_NAME']);
+        if ($current_script !== 'change_password.php' && $current_script !== 'logout.php') {
+            redirect('change_password.php');
+        }
+    }
 }
 
 function require_admin() {
