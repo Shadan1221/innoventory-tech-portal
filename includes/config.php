@@ -1,4 +1,9 @@
 <?php
+if (defined('CONFIG_LOADED')) {
+    return;
+}
+define('CONFIG_LOADED', true);
+
 function config_env($key, $default = '') {
 	$value = getenv($key);
 	if ($value !== false && $value !== '') {
